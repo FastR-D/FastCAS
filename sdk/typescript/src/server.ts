@@ -5,6 +5,14 @@ import { createHash, timingSafeEqual } from "node:crypto";
 export class FastCASError extends Error {
   constructor(public readonly code: string, message: string, public readonly status = 400) { super(message); this.name = "FastCASError"; }
 }
+/** Reuse idempotency_key when retrying a batch. Keep metadata free of credentials. */
+export interface ActivityEvent {
+  idempotency_key: string; subject: string; metric_type: string; value: number;
+  module?: string; unit?: "count" | "seconds" | "bytes"; resource_id?: string;
+  metadata?: unknown; occurred_at?: string;
+}
+export interface SyncActivityResult { accepted: number; duplicates: number; }
+export interface TelemetryStatus { client_id: string; last_sync_at: string | null; events_24h: number; total_events: number; }
 export interface Link { id: string; client_id: string; local_account_ref: string; subject: string; state: "prepared" | "active" | "revoked"; version: number; verified_at: string; }
 export interface LinkIntent { id: string; client_id: string; local_account_ref: string; nonce: string; state: string; expires_at: string; }
 export interface Identity { issuer: string; subject: string; name?: string; email?: string; emailVerified: boolean; sessionId?: string; role?: string; }
@@ -133,6 +141,13 @@ export class FastCAS {
   }
   /** Call only after committing the project's pending link. Persist active state
    * after this returns. Retry this operation using the same link ID on failure. */
+  /** Send 1..200 events with the confidential application's Basic Auth credentials. */
+  async syncActivity(events: ActivityEvent[]): Promise<SyncActivityResult> {
+    return this.api("POST", "/api/v1/telemetry/events", { events });
+  }
+  async telemetryStatus(): Promise<TelemetryStatus> {
+    return this.api("GET", "/api/v1/telemetry/status");
+  }
   async activateLink(id: string): Promise<Link> { return this.api("POST", `/api/v1/link-intents/${encodeURIComponent(id)}/activate`); }
   async resolveLink(subject: string): Promise<Link> { return this.api("GET", `/api/v1/account-links/resolve?subject=${encodeURIComponent(subject)}`); }
   async getLink(id: string): Promise<Link> { return this.api("GET", `/api/v1/account-links/${encodeURIComponent(id)}`); }

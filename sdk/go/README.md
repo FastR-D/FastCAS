@@ -21,3 +21,22 @@
 当前已通过 Go HTTP 服务与 PostgreSQL 的真实登录、绑定、设备授权和事件投递集成测试。完整发布仍待补齐，不代表 SDK 全功能已完成。
 
 Gin 项目可选择性导入 `github.com/FastR-D/FastCAS/sdk/go/ginadapter`。`Events(provider, apply)` 和 `Logout(provider, apply)` 处理签名通知的 Content-Type、64 KiB 上限、验签和响应状态；应用提供的 `apply` 必须在自己的事务里完成事件 ID 去重和 FastCAS 来源会话撤销。验签失败返回 401，本地提交失败返回 503 供 outbox 重试。`RequireAccessToken(provider, audience, scopes, introspect)` 只挂到指定资源路由；本地账号、ACL 和收件人限制仍由项目检查，`Claims(c)` 只返回已验过的令牌声明。FastTask 已使用通知适配器并通过真实提供方契约。
+
+### Activity synchronization
+
+On a confidential application server, use `client.SyncActivity(ctx, events)` and
+`client.TelemetryStatus(ctx)`. Public clients cannot report telemetry.
+
+```go
+result, err := client.SyncActivity(ctx, []fastcas.ActivityEvent{{
+    IdempotencyKey: "reading-session-123", Subject: identity.Subject,
+    Module: "reader", MetricType: "active_seconds", Value: 120,
+}})
+```
+
+Send 1–200 events per batch. Persist each idempotency key and reuse it on retries;
+keys are unique within an application. A repeated key does not update the original
+event. `OccurredAt` is an optional `*time.Time` (default: server time), and daily
+reports use UTC. Standard metrics are `active_seconds`, `papers_read`,
+`edits_count`, `ai_runs`, `exports_count`, `documents_created`, and `comments_count`.
+Metadata is limited to 4096 JSON bytes; avoid credentials and document content.

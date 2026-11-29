@@ -214,6 +214,45 @@ add("/api/v1/admin/outbox", "get", "listOutbox", "List outbox delivery status", 
 add("/api/v1/admin/outbox/{id}/attempts", "get", "listOutboxAttempts", "List up to 100 recent delivery attempts without event payloads or signed tokens", admin, response(ref("OutboxAttempts")), params=("id",))
 add("/api/v1/admin/outbox/{id}/retry", "post", "retryOutbox", "Retry a dead-letter event", admin, response(ref("Queued")), params=("id",))
 
+# Activity synchronization uses UTC calendar days; counts include custom metrics.
+metrics = {key: integer(format="int64", minimum=0) for key in ("duration_seconds", "papers_read", "edits_count", "ai_runs", "exports_count", "documents_created", "comments_count", "total_events")}
+def exact(properties):
+    return obj(properties, tuple(properties))
+nullable_time = {"type": ["string", "null"], "format": "date-time"}
+S["ActivityEvent"] = obj({
+    "idempotency_key": string(minLength=1, maxLength=128),
+    "subject": string(minLength=1, maxLength=128),
+    "module": string(pattern="^[a-z0-9._-]{1,64}$", default="general"),
+    "metric_type": string(pattern="^[a-z][a-z0-9_]{1,47}$"),
+    "value": integer(format="int64", minimum=0, maximum=1000000000),
+    "unit": string(enum=["count", "seconds", "bytes"], description="Defaults to seconds for active_seconds, otherwise count."),
+    "resource_id": string(maxLength=128, default=""),
+    "metadata": {"description": "Any JSON value, encoded size at most 4096 bytes. Defaults to {}."},
+    "occurred_at": string(format="date-time", description="Defaults to receipt time. At most 24 hours in the future or 365 days in the past."),
+}, ("idempotency_key", "subject", "metric_type", "value"))
+S["SyncActivity"] = exact({"events": {"type": "array", "items": ref("ActivityEvent"), "minItems": 1, "maxItems": 200}})
+S["SyncActivityResult"] = exact({"accepted": integer(minimum=0), "duplicates": integer(minimum=0)})
+S["TelemetryStatus"] = exact({"client_id": string(), "last_sync_at": nullable_time, "events_24h": integer(format="int64", minimum=0), "total_events": integer(format="int64", minimum=0)})
+S["MonitoringSummary"] = exact({key: integer(format="int64", minimum=0) for key in ("active_users", "active_apps", "total_duration_seconds", "total_papers_read", "total_edits", "total_ai_runs", "total_exports", "total_documents_created", "total_comments", "total_events")})
+S["MonitoringModule"] = exact({"module": string(), **metrics})
+S["MonitoringApp"] = exact({"client_id": string(), "name": string(), "active_users": integer(minimum=0), **metrics, "last_sync_at": nullable_time, "modules": array(ref("MonitoringModule"))})
+S["MonitoringDay"] = exact({"day": string(format="date"), "active_users": integer(minimum=0), **metrics})
+S["MonitoringUser"] = exact({"subject": string(), "name": string(), "email": string(), "active_apps": integer(minimum=0), **metrics, "last_active_at": nullable_time})
+S["MonitoringEvent"] = exact({**S["ActivityEvent"]["properties"], "id": string(format="uuid"), "client_id": string(), "app_name": string(), "name": string(), "email": string(), "received_at": string(format="date-time")})
+S["MonitoringOverview"] = exact({"range": string(enum=["7d", "30d", "90d"]), "summary": ref("MonitoringSummary"), "by_app": array(ref("MonitoringApp")), "daily_series": array(ref("MonitoringDay")), "top_users": {"type": "array", "items": ref("MonitoringUser"), "maxItems": 50}, "recent_events": {"type": "array", "items": ref("MonitoringEvent"), "maxItems": 50}})
+S["MonitoringUserDetail"] = exact({**S["MonitoringOverview"]["properties"], "user": ref("MonitoringUser"), "recent_events": {"type": "array", "items": ref("MonitoringEvent"), "maxItems": 30}})
+for name in ("MonitoringSummary", "MonitoringApp", "MonitoringUser", "MonitoringUserDetail"):
+    S[name]["properties"]["custom_metrics"] = {
+        "type": "object", "additionalProperties": integer(format="int64", minimum=0),
+        "description": "Sum of event values by non-standard metric_type within the selected filters; omitted when no custom metrics exist.",
+    }
+range_param = {"name": "range", "in": "query", "schema": string(enum=["7d", "30d", "90d"], default="30d"), "description": "UTC calendar days, including today."}
+add("/api/v1/telemetry/events", "post", "syncActivity", "Synchronize an atomic batch of idempotent activity events", basic, response(ref("SyncActivityResult")), body="SyncActivity")
+add("/api/v1/telemetry/status", "get", "telemetryStatus", "Read this application's receipt-time synchronization status", basic, response(ref("TelemetryStatus")))
+add("/api/v1/telemetry/overview", "get", "telemetryOverview", "Read cross-project activity using confidential client credentials", basic, response(ref("MonitoringOverview")), params=(range_param, *({"name": key, "in": "query", "schema": string()} for key in ("client_id", "subject"))), description="Empty client_id or subject means no filter. Client credentials authorize cross-project reads, not only the calling application's activity. The calling backend must enforce member access using the authenticated member's subject and restrict organization-wide queries to its administrators. Per-app last_sync_at is the all-time latest receipt, independent of subject and date filters.")
+add("/api/v1/admin/monitoring/overview", "get", "monitoringOverview", "Read cross-project activity with recent administrator MFA", admin, response(ref("MonitoringOverview")), params=(range_param, *({"name": key, "in": "query", "schema": string()} for key in ("client_id", "subject", "q"))), description="q performs case-insensitive literal substring search over subject, identity name and email. Top users rank by duration, then event count. Recent events sort by occurrence time. Per-app last_sync_at is the all-time latest receipt, independent of user and date filters.")
+add("/api/v1/admin/monitoring/users/{id}", "get", "monitoringUserDetail", "Read one subject's activity across applications", admin, response(ref("MonitoringUserDetail")), params=("id", range_param))
+
 document = {
     "openapi": "3.1.0",
     "info": {"title": "FastCAS binding and administration API", "version": "0.1.0", "description": "Implemented JSON API. OAuth/OIDC protocol endpoints are obtained from issuer discovery. Application accounts and local login remain independent and optional."},

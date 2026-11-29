@@ -77,6 +77,11 @@ func New(store *core.Store, issuer string, dev bool) (*Server, error) {
 	r.Get("/api/v1/me", s.me)
 	r.Post("/api/v1/logout", s.logout)
 	s.accountRoutes(r)
+	r.Post("/api/v1/telemetry/events", s.ingestActivity)
+	r.Get("/api/v1/telemetry/status", s.telemetryStatus)
+	r.Get("/api/v1/telemetry/overview", s.telemetryOverview)
+	r.Get("/api/v1/admin/monitoring/overview", s.monitoringOverview)
+	r.Get("/api/v1/admin/monitoring/users/{id}", s.monitoringUser)
 	r.Post("/api/v1/link-intents", s.linkIntent)
 	r.Post("/api/v1/link-intents/{id}/prepare", s.prepare)
 	r.Post("/api/v1/link-intents/{id}/activate", s.activate)
@@ -99,7 +104,12 @@ func (s *Server) boundary(next http.Handler) http.Handler {
 		w.Header().Set("X-Request-ID", requestID)
 		r = r.WithContext(core.WithAuditRequestID(r.Context(), requestID))
 		// Issuer and cookie security never depend on client-supplied forwarding headers.
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		bodyLimit := int64(1 << 20)
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/telemetry/events" {
+			// 200 events with 4 KiB metadata and multibyte identifiers.
+			bodyLimit = 2 << 20
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, bodyLimit)
 		next.ServeHTTP(w, r)
 	})
 }

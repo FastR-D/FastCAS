@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Button, Badge } from "@fastrd/ui-react";
 import {
   ShieldCheck,
+  Activity,
   Link2,
   Laptop,
   Workflow,
@@ -44,6 +45,7 @@ const groups: { label: string; items: [string, string, LucideIcon][] }[] = [
   {
     label: "开发与运维",
     items: [
+      ["monitoring", "监控面板", Activity],
       ["integration", "开发者接入", CodeXml],
       ["audit", "审计", ScrollText],
       ["outbox", "失败投递", Send],
@@ -74,7 +76,7 @@ export function Shell({
     groups.flatMap((group) => group.items).find(([key]) => key === page)?.[1] ??
     "安全设置";
   return (
-    <div className={`shell ${user ? "is-authenticated" : "is-guest"}`}>
+    <div className={`shell ${user ? "is-authenticated" : "is-guest"} ${page === "monitoring" ? "has-monitoring" : ""}`}>
       <a className="skip-link" href="#content">
         跳至主要内容
       </a>

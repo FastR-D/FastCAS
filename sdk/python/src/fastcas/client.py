@@ -300,6 +300,14 @@ class FastCAS:
             raise FastCASError("logout_replayed", "Logout token already processed", 401)
         return dict(subject=result["subject"], sid=result["sid"])
 
+    def sync_activity(self, events: list[dict]) -> dict:
+        """Send 1..200 events using confidential Basic Auth. Reuse keys on retries."""
+        return self._api("POST", "/api/v1/telemetry/events", {"events": events})
+
+    def telemetry_status(self) -> dict:
+        """Read this application's last receipt time and event counts."""
+        return self._api("GET", "/api/v1/telemetry/status")
+
     def diagnostics(self) -> dict:
         self.discovery()
         return dict(issuer=self.config.issuer, client_id=self.config.client_id, ready=True)
@@ -363,6 +371,12 @@ class AsyncFastCAS:
 
     def __init__(self, configuration: Configuration, transactions: TransactionStore, **kwargs):
         self.sync = FastCAS(configuration, transactions, **kwargs)
+
+    async def sync_activity(self, events: list[dict]) -> dict:
+        return await asyncio.to_thread(self.sync.sync_activity, events)
+
+    async def telemetry_status(self) -> dict:
+        return await asyncio.to_thread(self.sync.telemetry_status)
 
     async def handle_event(self, token: str, apply: Callable[[dict], Awaitable[None]]) -> None:
         async def only_link(event):

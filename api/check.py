@@ -39,6 +39,12 @@ def check_refs(value):
 
 
 check_refs(document)
+overview = document["paths"]["/api/v1/telemetry/overview"]["get"]
+assert overview["security"] == [{"clientBasic": []}]
+assert {(p["name"], p["in"]) for p in overview["parameters"]} == {
+    ("range", "query"), ("client_id", "query"), ("subject", "query"),
+}
+assert overview["responses"]["200"]["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/MonitoringOverview"}
 for path, methods in document["paths"].items():
     for method, operation in methods.items():
         ident = operation["operationId"]
@@ -48,7 +54,7 @@ for path, methods in document["paths"].items():
         auth = operation["security"]
         if path.startswith("/api/v1/admin/"):
             expected = "adminSession"
-        elif path.startswith(("/api/v1/link-intents", "/api/v1/account-links")):
+        elif path.startswith(("/api/v1/link-intents", "/api/v1/account-links", "/api/v1/telemetry/")):
             expected = "clientBasic"
         elif path in ("/api/v1/register", "/api/v1/claim", "/api/v1/recover", "/api/v1/recover-mfa"):
             expected = "public"

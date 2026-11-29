@@ -14,6 +14,7 @@ import { Shell } from "./Shell";
 import { Admin } from "./Admin";
 import { Delegations } from "./Delegations";
 import { Integration } from "./Integration";
+import { Monitoring } from "./Monitoring";
 import { Users } from "./Users";
 import { useStepUpVerification, VerificationCancelled } from "./StepUp";
 
@@ -430,6 +431,7 @@ function App() {
               ))}
             </section>
           )}
+          {page === "monitoring" && me.user.role === "admin" && <Monitoring api={api} />}
           {page === "identities" && me.user.role === "admin" && (
             <Users
               currentUserId={me.user.id}

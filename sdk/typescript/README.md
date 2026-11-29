@@ -19,3 +19,22 @@
 ## 签名公钥缓存与紧急撤销
 
 常规验证缓存公钥最多五分钟，未知 kid 刷新有三十秒冷却，短期请求可能需要重试。紧急撤销应先停止接收并排空认证请求，再由受信运维调用 `sdk.resetVerificationCache()`，然后恢复请求；同时处理全部进程与实例。方法清理 discovery/JWKS，本次后续验证必须重新取得公钥，网络失败不会放行。不要暴露为未认证 HTTP 接口。已建立的项目会话需要独立撤销。
+
+### Activity synchronization (server only)
+
+```ts
+const result = await client.syncActivity([{
+  idempotency_key: "reading-session-123", subject: identity.subject,
+  module: "reader", metric_type: "active_seconds", value: 120,
+}]);
+const status = await client.telemetryStatus();
+```
+
+These helpers use the configured confidential Basic Auth credentials. Send 1–200
+events per batch, persist keys, and reuse them on retries. Keys are scoped to the
+application; duplicates do not change the original event. `occurred_at` is an
+optional RFC 3339 timestamp (default: server time); daily reporting uses UTC.
+Standard metrics: `active_seconds`, `papers_read`, `edits_count`, `ai_runs`,
+`exports_count`, `documents_created`, `comments_count`. Metadata is at most 4096
+JSON bytes; avoid credentials and document content. The exported `ActivityEvent`,
+`SyncActivityResult`, and `TelemetryStatus` types describe the wire format.

@@ -5008,6 +5008,489 @@
           }
         ]
       }
+    },
+    "/api/v1/telemetry/events": {
+      "post": {
+        "operationId": "syncActivity",
+        "summary": "Synchronize an atomic batch of idempotent activity events",
+        "tags": [
+          "Binding"
+        ],
+        "security": [
+          {
+            "clientBasic": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncActivityResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or recent MFA required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncActivity"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/telemetry/status": {
+      "get": {
+        "operationId": "telemetryStatus",
+        "summary": "Read this application's receipt-time synchronization status",
+        "tags": [
+          "Binding"
+        ],
+        "security": [
+          {
+            "clientBasic": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or recent MFA required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/telemetry/overview": {
+      "get": {
+        "operationId": "telemetryOverview",
+        "summary": "Read cross-project activity using confidential client credentials",
+        "tags": [
+          "Binding"
+        ],
+        "security": [
+          {
+            "clientBasic": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringOverview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or recent MFA required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Empty client_id or subject means no filter. Client credentials authorize cross-project reads, not only the calling application's activity. The calling backend must enforce member access using the authenticated member's subject and restrict organization-wide queries to its administrators. Per-app last_sync_at is the all-time latest receipt, independent of subject and date filters.",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "7d",
+                "30d",
+                "90d"
+              ],
+              "default": "30d"
+            },
+            "description": "UTC calendar days, including today."
+          },
+          {
+            "name": "client_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "subject",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/monitoring/overview": {
+      "get": {
+        "operationId": "monitoringOverview",
+        "summary": "Read cross-project activity with recent administrator MFA",
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringOverview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or recent MFA required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "q performs case-insensitive literal substring search over subject, identity name and email. Top users rank by duration, then event count. Recent events sort by occurrence time. Per-app last_sync_at is the all-time latest receipt, independent of user and date filters.",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "7d",
+                "30d",
+                "90d"
+              ],
+              "default": "30d"
+            },
+            "description": "UTC calendar days, including today."
+          },
+          {
+            "name": "client_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "subject",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/monitoring/users/{id}": {
+      "get": {
+        "operationId": "monitoringUserDetail",
+        "summary": "Read one subject's activity across applications",
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringUserDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or recent MFA required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "7d",
+                "30d",
+                "90d"
+              ],
+              "default": "30d"
+            },
+            "description": "UTC calendar days, including today."
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -6317,6 +6800,723 @@
         "additionalProperties": false,
         "required": [
           "status"
+        ]
+      },
+      "ActivityEvent": {
+        "type": "object",
+        "properties": {
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "module": {
+            "type": "string",
+            "pattern": "^[a-z0-9._-]{1,64}$",
+            "default": "general"
+          },
+          "metric_type": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,47}$"
+          },
+          "value": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "count",
+              "seconds",
+              "bytes"
+            ],
+            "description": "Defaults to seconds for active_seconds, otherwise count."
+          },
+          "resource_id": {
+            "type": "string",
+            "maxLength": 128,
+            "default": ""
+          },
+          "metadata": {
+            "description": "Any JSON value, encoded size at most 4096 bytes. Defaults to {}."
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Defaults to receipt time. At most 24 hours in the future or 365 days in the past."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "idempotency_key",
+          "subject",
+          "metric_type",
+          "value"
+        ]
+      },
+      "SyncActivity": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityEvent"
+            },
+            "minItems": 1,
+            "maxItems": 200
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "events"
+        ]
+      },
+      "SyncActivityResult": {
+        "type": "object",
+        "properties": {
+          "accepted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "duplicates": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "accepted",
+          "duplicates"
+        ]
+      },
+      "TelemetryStatus": {
+        "type": "object",
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "last_sync_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "events_24h": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total_events": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "client_id",
+          "last_sync_at",
+          "events_24h",
+          "total_events"
+        ]
+      },
+      "MonitoringSummary": {
+        "type": "object",
+        "properties": {
+          "active_users": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "active_apps": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total_duration_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total_papers_read": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total_edits": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total_ai_runs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total_exports": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total_documents_created": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total_comments": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total_events": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "custom_metrics": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "description": "Sum of event values by non-standard metric_type within the selected filters; omitted when no custom metrics exist."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "active_users",
+          "active_apps",
+          "total_duration_seconds",
+          "total_papers_read",
+          "total_edits",
+          "total_ai_runs",
+          "total_exports",
+          "total_documents_created",
+          "total_comments",
+          "total_events"
+        ]
+      },
+      "MonitoringModule": {
+        "type": "object",
+        "properties": {
+          "module": {
+            "type": "string"
+          },
+          "duration_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "papers_read": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "edits_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "ai_runs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "exports_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "documents_created": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "comments_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total_events": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "module",
+          "duration_seconds",
+          "papers_read",
+          "edits_count",
+          "ai_runs",
+          "exports_count",
+          "documents_created",
+          "comments_count",
+          "total_events"
+        ]
+      },
+      "MonitoringApp": {
+        "type": "object",
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "active_users": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "duration_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "papers_read": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "edits_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "ai_runs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "exports_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "documents_created": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "comments_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total_events": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "last_sync_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringModule"
+            }
+          },
+          "custom_metrics": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "description": "Sum of event values by non-standard metric_type within the selected filters; omitted when no custom metrics exist."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "client_id",
+          "name",
+          "active_users",
+          "duration_seconds",
+          "papers_read",
+          "edits_count",
+          "ai_runs",
+          "exports_count",
+          "documents_created",
+          "comments_count",
+          "total_events",
+          "last_sync_at",
+          "modules"
+        ]
+      },
+      "MonitoringDay": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "active_users": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "duration_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "papers_read": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "edits_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "ai_runs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "exports_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "documents_created": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "comments_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total_events": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "day",
+          "active_users",
+          "duration_seconds",
+          "papers_read",
+          "edits_count",
+          "ai_runs",
+          "exports_count",
+          "documents_created",
+          "comments_count",
+          "total_events"
+        ]
+      },
+      "MonitoringUser": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "active_apps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "duration_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "papers_read": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "edits_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "ai_runs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "exports_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "documents_created": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "comments_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total_events": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "last_active_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "custom_metrics": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "description": "Sum of event values by non-standard metric_type within the selected filters; omitted when no custom metrics exist."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "subject",
+          "name",
+          "email",
+          "active_apps",
+          "duration_seconds",
+          "papers_read",
+          "edits_count",
+          "ai_runs",
+          "exports_count",
+          "documents_created",
+          "comments_count",
+          "total_events",
+          "last_active_at"
+        ]
+      },
+      "MonitoringEvent": {
+        "type": "object",
+        "properties": {
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "module": {
+            "type": "string",
+            "pattern": "^[a-z0-9._-]{1,64}$",
+            "default": "general"
+          },
+          "metric_type": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,47}$"
+          },
+          "value": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "count",
+              "seconds",
+              "bytes"
+            ],
+            "description": "Defaults to seconds for active_seconds, otherwise count."
+          },
+          "resource_id": {
+            "type": "string",
+            "maxLength": 128,
+            "default": ""
+          },
+          "metadata": {
+            "description": "Any JSON value, encoded size at most 4096 bytes. Defaults to {}."
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Defaults to receipt time. At most 24 hours in the future or 365 days in the past."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "app_name": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "idempotency_key",
+          "subject",
+          "module",
+          "metric_type",
+          "value",
+          "unit",
+          "resource_id",
+          "metadata",
+          "occurred_at",
+          "id",
+          "client_id",
+          "app_name",
+          "name",
+          "email",
+          "received_at"
+        ]
+      },
+      "MonitoringOverview": {
+        "type": "object",
+        "properties": {
+          "range": {
+            "type": "string",
+            "enum": [
+              "7d",
+              "30d",
+              "90d"
+            ]
+          },
+          "summary": {
+            "$ref": "#/components/schemas/MonitoringSummary"
+          },
+          "by_app": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringApp"
+            }
+          },
+          "daily_series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringDay"
+            }
+          },
+          "top_users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringUser"
+            },
+            "maxItems": 50
+          },
+          "recent_events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringEvent"
+            },
+            "maxItems": 50
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "range",
+          "summary",
+          "by_app",
+          "daily_series",
+          "top_users",
+          "recent_events"
+        ]
+      },
+      "MonitoringUserDetail": {
+        "type": "object",
+        "properties": {
+          "range": {
+            "type": "string",
+            "enum": [
+              "7d",
+              "30d",
+              "90d"
+            ]
+          },
+          "summary": {
+            "$ref": "#/components/schemas/MonitoringSummary"
+          },
+          "by_app": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringApp"
+            }
+          },
+          "daily_series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringDay"
+            }
+          },
+          "top_users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringUser"
+            },
+            "maxItems": 50
+          },
+          "recent_events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringEvent"
+            },
+            "maxItems": 30
+          },
+          "user": {
+            "$ref": "#/components/schemas/MonitoringUser"
+          },
+          "custom_metrics": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "description": "Sum of event values by non-standard metric_type within the selected filters; omitted when no custom metrics exist."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "range",
+          "summary",
+          "by_app",
+          "daily_series",
+          "top_users",
+          "recent_events",
+          "user"
         ]
       }
     }

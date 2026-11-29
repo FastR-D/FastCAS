@@ -26,3 +26,22 @@ FastAPI 可选适配层位于 `fastcas.fastapi`，导入主包不加载 FastAPI�
 ## 公开设备客户端
 
 使用 `Configuration(issuer, client_id, issuer + "/device")`（无 client secret）建立 SDK，调用 `device_authorize(["openid", "profile"])`，向用户显示返回的 `verification_uri` 和 `user_code`。每次按 `interval` 调用 `poll_device(device_code)`；`authorization_pending` 继续等待，`slow_down` 后增加间隔。成功后 SDK 验证 ID Token 与访问令牌的签名、issuer、audience 和 subject 一致。客户端仍需本机操作人确认，不能把设备令牌直接当作本机命令权限。FastLabs 示例见 [接入记录](../../../FastLabs/README.md)。
+
+### Activity synchronization
+
+```python
+result = client.sync_activity([{
+    "idempotency_key": "reading-session-123", "subject": identity["subject"],
+    "module": "reader", "metric_type": "active_seconds", "value": 120,
+}])
+status = client.telemetry_status()
+# AsyncFastCAS exposes the same methods with await.
+```
+
+Configure confidential server credentials for these Basic Auth endpoints. Send
+1–200 events per batch and persist/reuse idempotency keys on retries. Keys are
+scoped to the application; duplicates leave the original event unchanged.
+`occurred_at` is an optional RFC 3339 timestamp (default: server time), and daily
+reporting uses UTC. Standard metrics: `active_seconds`, `papers_read`,
+`edits_count`, `ai_runs`, `exports_count`, `documents_created`, `comments_count`.
+Metadata is at most 4096 JSON bytes; avoid credentials and document content.
