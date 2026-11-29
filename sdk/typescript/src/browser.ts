@@ -1,4 +1,5 @@
 /** Browser helpers never hold provider credentials or upstream refresh tokens. */
+export { startActivityTracking, type ActivityContext, type ActivityDelta, type ActivityOptions } from "./activity.js";
 export function loginURL(path = "/api/auth/fastcas/login", returnTo = "/"): string {
   if (!path.startsWith("/") || path.startsWith("//") || /[\\\x00-\x1f\x7f]/.test(path) || !returnTo.startsWith("/") || returnTo.startsWith("//") || /[\\\x00-\x1f\x7f]/.test(returnTo)) throw new Error("Application-relative paths required");
   const separator = path.includes("?") ? "&" : "?";
