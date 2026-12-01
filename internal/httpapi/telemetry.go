@@ -25,7 +25,16 @@ func (s *Server) ingestActivity(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "invalid_activity", "Expected an events array with valid activity fields and integer values")
 		return
 	}
-	result, err := s.Store.IngestActivityEvents(r.Context(), client, events)
+	ingest := s.Store.IngestActivityEvents
+	switch r.Header.Get("X-FastCAS-Activity-Aggregation") {
+	case "":
+	case "daily":
+		ingest = s.Store.IncrementActivityEvents
+	default:
+		telemetryFailure(w, core.ErrInvalidActivity)
+		return
+	}
+	result, err := ingest(r.Context(), client, events)
 	if err != nil {
 		telemetryFailure(w, err)
 		return
@@ -78,7 +87,10 @@ func (s *Server) telemetryOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	result, err := s.Store.MonitoringOverview(r.Context(), core.MonitoringFilter{Range: q.Get("range"), ClientID: q.Get("client_id"), Subject: q.Get("subject")})
+	result, err := s.Store.MonitoringOverview(r.Context(), core.MonitoringFilter{
+		Range: q.Get("range"), ClientID: q.Get("client_id"), Subject: q.Get("subject"),
+		IncludeAnalytics: q.Get("include_analytics") == "true",
+	})
 	if err != nil {
 		telemetryFailure(w, err)
 		return

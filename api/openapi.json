@@ -5092,7 +5092,20 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "X-FastCAS-Activity-Aggregation",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "daily"
+              ]
+            },
+            "description": "Treat event values as deltas and merge same-day events with matching application, subject, module, metric type, unit and resource. Reuse idempotency keys for retries across either ingestion mode."
+          }
+        ]
       }
     },
     "/api/v1/telemetry/status": {
@@ -5260,6 +5273,15 @@
               "default": "30d"
             },
             "description": "UTC calendar days, including today."
+          },
+          {
+            "name": "include_analytics",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "Include daily duration by application and, without a subject filter, by user. Include up to 50 recent event groups, merged by UTC date, application, subject, module, metric type and unit before limiting."
           },
           {
             "name": "client_id",
@@ -7339,8 +7361,7 @@
           "value": {
             "type": "integer",
             "format": "int64",
-            "minimum": 0,
-            "maximum": 1000000000
+            "minimum": 0
           },
           "unit": {
             "type": "string",
@@ -7383,6 +7404,12 @@
           "received_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "event_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 2,
+            "description": "Accepted updates represented by a merged event. Omitted when the count is one."
           }
         },
         "additionalProperties": false,
@@ -7402,6 +7429,119 @@
           "name",
           "email",
           "received_at"
+        ]
+      },
+      "MonitoringDurationSeries": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "seconds": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "description": "Active seconds keyed by UTC date. Dates with no duration are omitted."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "seconds"
+        ]
+      },
+      "MonitoringEventGroup": {
+        "type": "object",
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "app_name": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "module": {
+            "type": "string"
+          },
+          "metric_type": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "event_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "value": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Latest occurrence timestamp in the group."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "client_id",
+          "app_name",
+          "subject",
+          "name",
+          "email",
+          "module",
+          "metric_type",
+          "unit",
+          "event_count",
+          "value",
+          "occurred_at"
+        ]
+      },
+      "MonitoringAnalytics": {
+        "type": "object",
+        "properties": {
+          "duration_by_app": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringDurationSeries"
+            }
+          },
+          "duration_by_user": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringDurationSeries"
+            }
+          },
+          "event_groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringEventGroup"
+            },
+            "maxItems": 50
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "duration_by_app",
+          "event_groups"
         ]
       },
       "MonitoringOverview": {
@@ -7443,6 +7583,9 @@
               "$ref": "#/components/schemas/MonitoringEvent"
             },
             "maxItems": 50
+          },
+          "analytics": {
+            "$ref": "#/components/schemas/MonitoringAnalytics"
           }
         },
         "additionalProperties": false,

@@ -83,6 +83,14 @@ func normalizeActivity(e ActivityEventInput, now time.Time) (ActivityEventInput,
 }
 
 func (s *Store) IngestActivityEvents(ctx context.Context, clientID string, events []ActivityEventInput) (IngestActivityResult, error) {
+	return s.ingestActivityEvents(ctx, clientID, events, false)
+}
+
+func (s *Store) IncrementActivityEvents(ctx context.Context, clientID string, events []ActivityEventInput) (IngestActivityResult, error) {
+	return s.ingestActivityEvents(ctx, clientID, events, true)
+}
+
+func (s *Store) ingestActivityEvents(ctx context.Context, clientID string, events []ActivityEventInput, incremental bool) (IngestActivityResult, error) {
 	result := IngestActivityResult{}
 	if len(events) < 1 || len(events) > 200 {
 		return result, fmt.Errorf("%w: batch must contain 1..200 events", ErrInvalidActivity)
@@ -109,16 +117,16 @@ func (s *Store) IngestActivityEvents(ctx context.Context, clientID string, event
 		return result, err
 	}
 	for _, e := range normalized {
-		var id string
-		err = tx.QueryRow(ctx, `INSERT INTO project_activity_events(client_id,idempotency_key,subject,module,metric_type,value,unit,resource_id,metadata,occurred_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(client_id,idempotency_key) DO NOTHING RETURNING id`, clientID, e.IdempotencyKey, e.Subject, e.Module, e.MetricType, e.Value, e.Unit, e.ResourceID, e.Metadata, e.OccurredAt).Scan(&id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			result.Duplicates++
-			continue
-		}
+		day := e.OccurredAt.Format("2006-01-02")
+		accepted, err := storeActivityEvent(ctx, tx, clientID, day, e, incremental)
 		if err != nil {
 			return IngestActivityResult{}, err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO project_activity_daily(day,client_id,subject,module,metric_type,total_value,event_count,last_occurred_at) VALUES($1,$2,$3,$4,$5,$6,1,$7) ON CONFLICT(day,client_id,subject,module,metric_type) DO UPDATE SET total_value=project_activity_daily.total_value+excluded.total_value,event_count=project_activity_daily.event_count+1,last_occurred_at=GREATEST(project_activity_daily.last_occurred_at,excluded.last_occurred_at)`, e.OccurredAt.Format("2006-01-02"), clientID, e.Subject, e.Module, e.MetricType, e.Value, e.OccurredAt)
+		if !accepted {
+			result.Duplicates++
+			continue
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO project_activity_daily(day,client_id,subject,module,metric_type,total_value,event_count,last_occurred_at) VALUES($1,$2,$3,$4,$5,$6,1,$7) ON CONFLICT(day,client_id,subject,module,metric_type) DO UPDATE SET total_value=project_activity_daily.total_value+excluded.total_value,event_count=project_activity_daily.event_count+1,last_occurred_at=GREATEST(project_activity_daily.last_occurred_at,excluded.last_occurred_at)`, day, clientID, e.Subject, e.Module, e.MetricType, e.Value, e.OccurredAt)
 		if err != nil {
 			return IngestActivityResult{}, err
 		}
@@ -129,9 +137,36 @@ func (s *Store) IngestActivityEvents(ctx context.Context, clientID string, event
 	}
 	return result, nil
 }
+
+func storeActivityEvent(ctx context.Context, tx pgx.Tx, clientID, day string, e ActivityEventInput, incremental bool) (bool, error) {
+	args := []any{clientID, e.IdempotencyKey, e.Subject, e.Module, e.MetricType, e.Value, e.Unit, e.ResourceID, e.Metadata, e.OccurredAt}
+	if !incremental {
+		tag, err := tx.Exec(ctx, `INSERT INTO project_activity_events(client_id,idempotency_key,subject,module,metric_type,value,unit,resource_id,metadata,occurred_at)
+			SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10
+			WHERE NOT EXISTS (SELECT 1 FROM project_activity_update_keys WHERE client_id=$1 AND idempotency_key=$2)
+			ON CONFLICT(client_id,idempotency_key) DO NOTHING`, args...)
+		return tag.RowsAffected() != 0, err
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO project_activity_update_keys(client_id,idempotency_key)
+		SELECT $1,$2 WHERE NOT EXISTS (SELECT 1 FROM project_activity_events WHERE client_id=$1 AND idempotency_key=$2)
+		ON CONFLICT(client_id,idempotency_key) DO NOTHING`, clientID, e.IdempotencyKey)
+	if err != nil || tag.RowsAffected() == 0 {
+		return false, err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO project_activity_events AS events (client_id,idempotency_key,subject,module,metric_type,value,unit,resource_id,metadata,occurred_at,aggregation_day)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+		ON CONFLICT(client_id,subject,module,metric_type,unit,resource_id,aggregation_day) WHERE aggregation_day IS NOT NULL
+		DO UPDATE SET value=events.value+excluded.value, update_count=events.update_count+1,
+		metadata=CASE WHEN excluded.occurred_at > events.occurred_at THEN excluded.metadata ELSE events.metadata END,
+		occurred_at=GREATEST(events.occurred_at,excluded.occurred_at), received_at=GREATEST(events.received_at,excluded.received_at)`, append(args, day)...)
+	return err == nil, err
+}
+
 func (s *Store) ClientTelemetryStatus(ctx context.Context, clientID string) (ClientTelemetryStatus, error) {
 	result := ClientTelemetryStatus{ClientID: clientID}
-	err := s.DB.QueryRow(ctx, `SELECT max(received_at),count(*) FILTER(WHERE received_at>=now()-interval '24 hours'),count(*) FROM project_activity_events WHERE client_id=$1`, clientID).Scan(&result.LastSyncAt, &result.Events24h, &result.TotalEvents)
+	err := s.DB.QueryRow(ctx, `SELECT max(received_at),count(*) FILTER(WHERE received_at>=now()-interval '24 hours'),count(*)
+		FROM (SELECT received_at FROM project_activity_events WHERE client_id=$1 AND aggregation_day IS NULL
+		      UNION ALL SELECT received_at FROM project_activity_update_keys WHERE client_id=$1) receipts`, clientID).Scan(&result.LastSyncAt, &result.Events24h, &result.TotalEvents)
 	return result, err
 }
 
@@ -218,15 +253,20 @@ type MonitoringEvent struct {
 	Email    string `json:"email"`
 	ActivityEventInput
 	ReceivedAt time.Time `json:"received_at"`
+	EventCount *int64    `json:"event_count,omitempty"`
 }
-type MonitoringFilter struct{ Range, ClientID, Subject, Query string }
+type MonitoringFilter struct {
+	Range, ClientID, Subject, Query string
+	IncludeAnalytics                bool
+}
 type MonitoringOverview struct {
-	Range        string            `json:"range"`
-	Summary      MonitoringSummary `json:"summary"`
-	ByApp        []MonitoringApp   `json:"by_app"`
-	DailySeries  []MonitoringDay   `json:"daily_series"`
-	TopUsers     []MonitoringUser  `json:"top_users"`
-	RecentEvents []MonitoringEvent `json:"recent_events"`
+	Range        string               `json:"range"`
+	Summary      MonitoringSummary    `json:"summary"`
+	ByApp        []MonitoringApp      `json:"by_app"`
+	DailySeries  []MonitoringDay      `json:"daily_series"`
+	TopUsers     []MonitoringUser     `json:"top_users"`
+	RecentEvents []MonitoringEvent    `json:"recent_events"`
+	Analytics    *MonitoringAnalytics `json:"analytics,omitempty"`
 }
 type MonitoringUserDetail struct {
 	CustomMetrics map[string]int64 `json:"custom_metrics,omitempty"`
@@ -293,6 +333,13 @@ func (s *Store) MonitoringOverview(ctx context.Context, filter MonitoringFilter)
 	modules := map[string]map[string]*MonitoringModule{}
 	totals := ActivityMetrics{}
 	var customTotals map[string]int64
+	var durationByApp, durationByUser map[string]MonitoringDurationSeries
+	if filter.IncludeAnalytics {
+		durationByApp = make(map[string]MonitoringDurationSeries)
+		if filter.Subject == "" {
+			durationByUser = make(map[string]MonitoringDurationSeries)
+		}
+	}
 	rows, err = tx.Query(ctx, `SELECT d.day,d.client_id,d.subject,d.module,d.metric_type,d.total_value,d.event_count,d.last_occurred_at,COALESCE(i.name,''),COALESCE(i.email,'') FROM project_activity_daily d JOIN applications a ON a.id=d.client_id LEFT JOIN identities i ON i.id=d.subject WHERE d.day >= $1::date AND d.day < $2::date`+predicate, args...)
 	if err != nil {
 		return out, err
@@ -337,6 +384,16 @@ func (s *Store) MonitoringOverview(ctx context.Context, filter MonitoringFilter)
 		for _, m := range []*ActivityMetrics{&a.ActivityMetrics, &u.ActivityMetrics, &out.DailySeries[index].ActivityMetrics, &modules[client][module].ActivityMetrics} {
 			m.add(metric, value, count)
 		}
+		if filter.IncludeAnalytics && metric == "active_seconds" && value > 0 {
+			dayKey := out.DailySeries[index].Day
+			addMonitoringDuration(durationByApp, client, a.Name, dayKey, value)
+			if durationByUser != nil {
+				if name == "" {
+					name = email
+				}
+				addMonitoringDuration(durationByUser, subject, name, dayKey, value)
+			}
+		}
 	}
 	err = rows.Err()
 	rows.Close()
@@ -378,13 +435,13 @@ func (s *Store) MonitoringOverview(ctx context.Context, filter MonitoringFilter)
 	if len(out.TopUsers) > 50 {
 		out.TopUsers = out.TopUsers[:50]
 	}
-	rows, err = tx.Query(ctx, `SELECT d.id,d.client_id,a.name,COALESCE(i.name,''),COALESCE(i.email,''),d.idempotency_key,d.subject,d.module,d.metric_type,d.value,d.unit,d.resource_id,d.metadata,d.occurred_at,d.received_at FROM project_activity_events d JOIN applications a ON a.id=d.client_id LEFT JOIN identities i ON i.id=d.subject WHERE d.occurred_at >= $1 AND d.occurred_at < $2`+predicate+` ORDER BY d.occurred_at DESC,d.id DESC LIMIT 50`, args...)
+	rows, err = tx.Query(ctx, `SELECT d.id,d.client_id,a.name,COALESCE(i.name,''),COALESCE(i.email,''),d.idempotency_key,d.subject,d.module,d.metric_type,d.value,d.unit,d.resource_id,d.metadata,d.occurred_at,d.received_at,NULLIF(d.update_count,1) FROM project_activity_events d JOIN applications a ON a.id=d.client_id LEFT JOIN identities i ON i.id=d.subject WHERE d.occurred_at >= $1 AND d.occurred_at < $2`+predicate+` ORDER BY d.occurred_at DESC,d.id DESC LIMIT 50`, args...)
 	if err != nil {
 		return out, err
 	}
 	for rows.Next() {
 		var e MonitoringEvent
-		if err = rows.Scan(&e.ID, &e.ClientID, &e.AppName, &e.Name, &e.Email, &e.IdempotencyKey, &e.Subject, &e.Module, &e.MetricType, &e.Value, &e.Unit, &e.ResourceID, &e.Metadata, &e.OccurredAt, &e.ReceivedAt); err != nil {
+		if err = rows.Scan(&e.ID, &e.ClientID, &e.AppName, &e.Name, &e.Email, &e.IdempotencyKey, &e.Subject, &e.Module, &e.MetricType, &e.Value, &e.Unit, &e.ResourceID, &e.Metadata, &e.OccurredAt, &e.ReceivedAt, &e.EventCount); err != nil {
 			rows.Close()
 			return out, err
 		}
@@ -394,6 +451,16 @@ func (s *Store) MonitoringOverview(ctx context.Context, filter MonitoringFilter)
 	rows.Close()
 	if err != nil {
 		return out, err
+	}
+	if filter.IncludeAnalytics {
+		groups, err := monitoringEventGroups(ctx, tx, predicate, args)
+		if err != nil {
+			return out, err
+		}
+		out.Analytics = &MonitoringAnalytics{
+			DurationByApp: sortedMonitoringDuration(durationByApp), DurationByUser: sortedMonitoringDuration(durationByUser),
+			EventGroups: groups,
+		}
 	}
 	return out, tx.Commit(ctx)
 }

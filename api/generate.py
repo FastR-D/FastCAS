@@ -238,18 +238,33 @@ S["MonitoringModule"] = exact({"module": string(), **metrics})
 S["MonitoringApp"] = exact({"client_id": string(), "name": string(), "active_users": integer(minimum=0), **metrics, "last_sync_at": nullable_time, "modules": array(ref("MonitoringModule"))})
 S["MonitoringDay"] = exact({"day": string(format="date"), "active_users": integer(minimum=0), **metrics})
 S["MonitoringUser"] = exact({"subject": string(), "name": string(), "email": string(), "active_apps": integer(minimum=0), **metrics, "last_active_at": nullable_time})
-S["MonitoringEvent"] = exact({**S["ActivityEvent"]["properties"], "id": string(format="uuid"), "client_id": string(), "app_name": string(), "name": string(), "email": string(), "received_at": string(format="date-time")})
+S["MonitoringEvent"] = exact({**S["ActivityEvent"]["properties"], "id": string(format="uuid"), "client_id": string(), "app_name": string(), "name": string(), "email": string(), "received_at": string(format="date-time"), "value": integer(format="int64", minimum=0)})
+S["MonitoringEvent"]["properties"]["event_count"] = integer(format="int64", minimum=2, description="Accepted updates represented by a merged event. Omitted when the count is one.")
+S["MonitoringDurationSeries"] = exact({"id": string(), "name": string(), "seconds": {"type": "object", "additionalProperties": integer(format="int64", minimum=1), "description": "Active seconds keyed by UTC date. Dates with no duration are omitted."}})
+S["MonitoringEventGroup"] = exact({
+    **{key: string() for key in ("client_id", "app_name", "subject", "name", "email", "module", "metric_type", "unit")},
+    "event_count": integer(format="int64", minimum=1), "value": integer(format="int64", minimum=0),
+    "occurred_at": string(format="date-time", description="Latest occurrence timestamp in the group."),
+})
+S["MonitoringAnalytics"] = obj({
+    "duration_by_app": array(ref("MonitoringDurationSeries")),
+    "duration_by_user": array(ref("MonitoringDurationSeries")),
+    "event_groups": {"type": "array", "items": ref("MonitoringEventGroup"), "maxItems": 50},
+}, ("duration_by_app", "event_groups"))
 S["MonitoringOverview"] = exact({"range": string(enum=["7d", "30d", "90d"]), "summary": ref("MonitoringSummary"), "by_app": array(ref("MonitoringApp")), "daily_series": array(ref("MonitoringDay")), "top_users": {"type": "array", "items": ref("MonitoringUser"), "maxItems": 50}, "recent_events": {"type": "array", "items": ref("MonitoringEvent"), "maxItems": 50}})
 S["MonitoringUserDetail"] = exact({**S["MonitoringOverview"]["properties"], "user": ref("MonitoringUser"), "recent_events": {"type": "array", "items": ref("MonitoringEvent"), "maxItems": 30}})
+S["MonitoringOverview"]["properties"]["analytics"] = ref("MonitoringAnalytics")
 for name in ("MonitoringSummary", "MonitoringApp", "MonitoringUser", "MonitoringUserDetail"):
     S[name]["properties"]["custom_metrics"] = {
         "type": "object", "additionalProperties": integer(format="int64", minimum=0),
         "description": "Sum of event values by non-standard metric_type within the selected filters; omitted when no custom metrics exist.",
     }
 range_param = {"name": "range", "in": "query", "schema": string(enum=["7d", "30d", "90d"], default="30d"), "description": "UTC calendar days, including today."}
-add("/api/v1/telemetry/events", "post", "syncActivity", "Synchronize an atomic batch of idempotent activity events", basic, response(ref("SyncActivityResult")), body="SyncActivity")
+aggregation_header = {"name": "X-FastCAS-Activity-Aggregation", "in": "header", "schema": string(enum=["daily"]), "description": "Treat event values as deltas and merge same-day events with matching application, subject, module, metric type, unit and resource. Reuse idempotency keys for retries across either ingestion mode."}
+analytics_param = {"name": "include_analytics", "in": "query", "schema": {"type": "boolean", "default": False}, "description": "Include daily duration by application and, without a subject filter, by user. Include up to 50 recent event groups, merged by UTC date, application, subject, module, metric type and unit before limiting."}
+add("/api/v1/telemetry/events", "post", "syncActivity", "Synchronize an atomic batch of idempotent activity events", basic, response(ref("SyncActivityResult")), params=(aggregation_header,), body="SyncActivity")
 add("/api/v1/telemetry/status", "get", "telemetryStatus", "Read this application's receipt-time synchronization status", basic, response(ref("TelemetryStatus")))
-add("/api/v1/telemetry/overview", "get", "telemetryOverview", "Read cross-project activity using confidential client credentials", basic, response(ref("MonitoringOverview")), params=(range_param, *({"name": key, "in": "query", "schema": string()} for key in ("client_id", "subject"))), description="Empty client_id or subject means no filter. Client credentials authorize cross-project reads, not only the calling application's activity. The calling backend must enforce member access using the authenticated member's subject and restrict organization-wide queries to its administrators. Per-app last_sync_at is the all-time latest receipt, independent of subject and date filters.")
+add("/api/v1/telemetry/overview", "get", "telemetryOverview", "Read cross-project activity using confidential client credentials", basic, response(ref("MonitoringOverview")), params=(range_param, analytics_param, *({"name": key, "in": "query", "schema": string()} for key in ("client_id", "subject"))), description="Empty client_id or subject means no filter. Client credentials authorize cross-project reads, not only the calling application's activity. The calling backend must enforce member access using the authenticated member's subject and restrict organization-wide queries to its administrators. Per-app last_sync_at is the all-time latest receipt, independent of subject and date filters.")
 add("/api/v1/admin/monitoring/overview", "get", "monitoringOverview", "Read cross-project activity with recent administrator MFA", admin, response(ref("MonitoringOverview")), params=(range_param, *({"name": key, "in": "query", "schema": string()} for key in ("client_id", "subject", "q"))), description="q performs case-insensitive literal substring search over subject, identity name and email. Top users rank by duration, then event count. Recent events sort by occurrence time. Per-app last_sync_at is the all-time latest receipt, independent of user and date filters.")
 add("/api/v1/admin/monitoring/users/{id}", "get", "monitoringUserDetail", "Read one subject's activity across applications", admin, response(ref("MonitoringUserDetail")), params=("id", range_param))
 

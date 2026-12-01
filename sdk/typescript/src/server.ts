@@ -145,6 +145,12 @@ export class FastCAS {
   async syncActivity(events: ActivityEvent[]): Promise<SyncActivityResult> {
     return this.api("POST", "/api/v1/telemetry/events", { events });
   }
+
+  /** Add deltas to UTC daily buckets. Reuse idempotency keys on retries. */
+  async incrementActivity(events: ActivityEvent[]): Promise<SyncActivityResult> {
+    return this.api("POST", "/api/v1/telemetry/events", { events }, { "X-FastCAS-Activity-Aggregation": "daily" });
+  }
+
   async telemetryStatus(): Promise<TelemetryStatus> {
     return this.api("GET", "/api/v1/telemetry/status");
   }

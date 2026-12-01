@@ -219,3 +219,51 @@ func TestTelemetryHTTPMaximumBatch(t *testing.T) {
 		t.Fatal(status, err)
 	}
 }
+
+func TestTelemetryHTTPIncrementAndAnalyticsOptIn(t *testing.T) {
+	_, b := setup(t)
+	call := func(method, path, aggregation, body string, out any) int {
+		t.Helper()
+		req, err := http.NewRequest(method, b.issuer+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.SetBasicAuth("write", clientSecret)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-FastCAS-Activity-Aggregation", aggregation)
+		response, err := b.http.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		if out != nil {
+			if err := json.NewDecoder(response.Body).Decode(out); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return response.StatusCode
+	}
+	const endpoint = "/api/v1/telemetry/events"
+	const body = `{"events":[{"idempotency_key":"short-a","subject":"alice","metric_type":"active_seconds","value":3},{"idempotency_key":"short-b","subject":"alice","metric_type":"active_seconds","value":5}]}`
+	if status := call(http.MethodPost, endpoint, "invalid", body, nil); status != 400 {
+		t.Fatal(status)
+	}
+	var result core.IngestActivityResult
+	if status := call(http.MethodPost, endpoint, "daily", body, &result); status != 200 || result.Accepted != 2 {
+		t.Fatal(status, result)
+	}
+	if status := call(http.MethodPost, endpoint, "daily", body, &result); status != 200 || result.Duplicates != 2 {
+		t.Fatal(status, result)
+	}
+	var baseline, personal core.MonitoringOverview
+	if status := call(http.MethodGet, "/api/v1/telemetry/overview", "", "", &baseline); status != 200 || baseline.Analytics != nil {
+		t.Fatal(status, baseline.Analytics)
+	}
+	if status := call(http.MethodGet, "/api/v1/telemetry/overview?include_analytics=true&subject=alice", "", "", &personal); status != 200 || personal.Analytics == nil || len(personal.Analytics.DurationByUser) != 0 || len(personal.Analytics.DurationByApp) != 1 || len(personal.Analytics.EventGroups) != 1 {
+		t.Fatal(status, personal.Analytics)
+	}
+	group := personal.Analytics.EventGroups[0]
+	if group.Value != 8 || group.EventCount != 2 || len(personal.RecentEvents) != 1 || personal.RecentEvents[0].EventCount == nil || *personal.RecentEvents[0].EventCount != 2 {
+		t.Fatal(group, personal.RecentEvents)
+	}
+}

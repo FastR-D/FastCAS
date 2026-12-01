@@ -42,7 +42,7 @@ check_refs(document)
 overview = document["paths"]["/api/v1/telemetry/overview"]["get"]
 assert overview["security"] == [{"clientBasic": []}]
 assert {(p["name"], p["in"]) for p in overview["parameters"]} == {
-    ("range", "query"), ("client_id", "query"), ("subject", "query"),
+    ("range", "query"), ("client_id", "query"), ("subject", "query"), ("include_analytics", "query"),
 }
 assert overview["responses"]["200"]["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/MonitoringOverview"}
 for path, methods in document["paths"].items():

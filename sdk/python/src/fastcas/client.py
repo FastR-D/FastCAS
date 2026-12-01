@@ -304,6 +304,11 @@ class FastCAS:
         """Send 1..200 events using confidential Basic Auth. Reuse keys on retries."""
         return self._api("POST", "/api/v1/telemetry/events", {"events": events})
 
+    def increment_activity(self, events: list[dict]) -> dict:
+        """Add deltas to UTC daily buckets. Reuse event keys on retries."""
+        return self._api("POST", "/api/v1/telemetry/events", {"events": events},
+                         {"X-FastCAS-Activity-Aggregation": "daily"})
+
     def telemetry_status(self) -> dict:
         """Read this application's last receipt time and event counts."""
         return self._api("GET", "/api/v1/telemetry/status")
@@ -374,6 +379,9 @@ class AsyncFastCAS:
 
     async def sync_activity(self, events: list[dict]) -> dict:
         return await asyncio.to_thread(self.sync.sync_activity, events)
+
+    async def increment_activity(self, events: list[dict]) -> dict:
+        return await asyncio.to_thread(self.sync.increment_activity, events)
 
     async def telemetry_status(self) -> dict:
         return await asyncio.to_thread(self.sync.telemetry_status)

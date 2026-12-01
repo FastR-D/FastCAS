@@ -14,6 +14,7 @@ type telemetryTransport struct {
 	t        *testing.T
 	requests int
 	fail     bool
+	mode     string
 }
 
 func (tr *telemetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -26,6 +27,9 @@ func (tr *telemetryTransport) RoundTrip(req *http.Request) (*http.Response, erro
 	if req.URL.Path == "/api/v1/telemetry/events" {
 		if req.Method != "POST" || req.Header.Get("Content-Type") != "application/json" {
 			tr.t.Fatal("incorrect request")
+		}
+		if mode := req.Header.Get("X-FastCAS-Activity-Aggregation"); mode != tr.mode {
+			tr.t.Fatal("incorrect activity mode", mode)
 		}
 		var body struct {
 			Events []map[string]any `json:"events"`
@@ -62,6 +66,11 @@ func TestTelemetryHelpers(t *testing.T) {
 	if err != nil || result.Accepted != 1 || result.Duplicates != 0 {
 		t.Fatal(result, err)
 	}
+	tr.mode = "daily"
+	if result, err = c.IncrementActivity(context.Background(), events); err != nil || result.Accepted != 1 {
+		t.Fatal(result, err)
+	}
+	tr.mode = ""
 	status, err := c.TelemetryStatus(context.Background())
 	if err != nil || status.TotalEvents != 2 || status.LastSyncAt != nil || status.ClientID != "app:id" {
 		t.Fatal(status, err)

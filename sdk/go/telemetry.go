@@ -33,10 +33,20 @@ type TelemetryStatus struct {
 
 // SyncActivity sends 1..200 events using confidential client Basic Auth.
 func (c *Client) SyncActivity(ctx context.Context, events []ActivityEvent) (SyncActivityResult, error) {
+	return c.sendActivity(ctx, events, nil)
+}
+
+// IncrementActivity adds event values to their UTC daily buckets. Reuse each
+// event's IdempotencyKey on retries and send new values as deltas, not totals.
+func (c *Client) IncrementActivity(ctx context.Context, events []ActivityEvent) (SyncActivityResult, error) {
+	return c.sendActivity(ctx, events, map[string]string{"X-FastCAS-Activity-Aggregation": "daily"})
+}
+
+func (c *Client) sendActivity(ctx context.Context, events []ActivityEvent, headers map[string]string) (SyncActivityResult, error) {
 	var out SyncActivityResult
 	err := c.api(ctx, http.MethodPost, "/api/v1/telemetry/events", struct {
 		Events []ActivityEvent `json:"events"`
-	}{events}, nil, &out)
+	}{events}, headers, &out)
 	return out, err
 }
 func (c *Client) TelemetryStatus(ctx context.Context) (TelemetryStatus, error) {

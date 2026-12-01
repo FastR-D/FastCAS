@@ -29,11 +29,16 @@ class TelemetryTests(unittest.TestCase):
         with httpx.Client(transport=httpx.MockTransport(respond)) as http:
             sdk = FastCAS(config, None, http=http)
             self.assertEqual(sdk.sync_activity(events), dict(accepted=1, duplicates=0))
+            self.assertNotIn("X-FastCAS-Activity-Aggregation", calls[-1].headers)
+            self.assertEqual(sdk.increment_activity(events), dict(accepted=1, duplicates=0))
+            self.assertEqual(calls[-1].headers["X-FastCAS-Activity-Aggregation"], "daily")
             self.assertEqual(sdk.telemetry_status()["total_events"], 2)
             async_sdk = AsyncFastCAS(config, None, http=http)
 
             async def exercise():
                 self.assertEqual(await async_sdk.sync_activity(events), dict(accepted=1, duplicates=0))
+                self.assertEqual(await async_sdk.increment_activity(events), dict(accepted=1, duplicates=0))
+                self.assertEqual(calls[-1].headers["X-FastCAS-Activity-Aggregation"], "daily")
                 self.assertIsNone((await async_sdk.telemetry_status())["last_sync_at"])
             asyncio.run(exercise())
             fail = True

@@ -49,6 +49,7 @@ type Event = {
   unit: string;
   occurred_at: string;
   received_at: string;
+  event_count?: number;
 };
 type Overview = {
   range: string;
@@ -323,7 +324,7 @@ function Feed({ events }: { events: Event[] }) {
           <Badge tone="info">{event.app_name}</Badge>
           <strong>{event.name || event.subject}</strong>
           <span>{event.module}</span>
-          <span>{labels[event.metric_type] || event.metric_type}</span>
+          <span>{labels[event.metric_type] || event.metric_type}{typeof event.event_count === "number" && event.event_count > 1 && ` · ${number(event.event_count)} 次`}</span>
           <b>
             {event.unit === "seconds"
               ? duration(event.value)

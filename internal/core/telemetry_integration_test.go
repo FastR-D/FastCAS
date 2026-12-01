@@ -207,9 +207,13 @@ func TestTelemetryConcurrentDeduplicationAndLimits(t *testing.T) {
 	if err != nil || result.Accepted != 200 {
 		t.Fatal(result, err)
 	}
-	got, err := s.MonitoringOverview(ctx, core.MonitoringFilter{})
+	got, err := s.MonitoringOverview(ctx, core.MonitoringFilter{IncludeAnalytics: true})
 	if err != nil || got.Summary.TotalEvents != 201 || got.Summary.TotalEdits != 5 || got.Summary.TotalExports != 200 || len(got.RecentEvents) != 50 {
 		t.Fatal(got, err)
+	}
+	groups := got.Analytics.EventGroups
+	if len(groups) != 2 || groups[0].MetricType != "exports_count" || groups[0].EventCount != 200 || groups[0].Value != 200 {
+		t.Fatal(groups)
 	}
 	detail, err := s.MonitoringUserDetail(ctx, u.ID, "90d")
 	if err != nil || len(detail.DailySeries) != 90 || len(detail.RecentEvents) != 30 {
@@ -237,11 +241,86 @@ func TestTelemetryRankingEmptyStatusAndUTCBuckets(t *testing.T) {
 	if _, err = s.IngestActivityEvents(ctx, "write", events); err != nil {
 		t.Fatal(err)
 	}
-	overview, err := s.MonitoringOverview(ctx, core.MonitoringFilter{Range: "7d"})
+	overview, err := s.MonitoringOverview(ctx, core.MonitoringFilter{Range: "7d", IncludeAnalytics: true})
 	if err != nil || len(overview.TopUsers) != 50 || overview.TopUsers[0].DurationSeconds != 55 || overview.TopUsers[49].DurationSeconds != 6 || overview.Summary.ActiveUsers != 56 {
 		t.Fatal(overview, err)
 	}
 	if overview.DailySeries[5].CommentsCount != 3 || overview.DailySeries[6].CommentsCount != 0 {
 		t.Fatal(overview.DailySeries)
+	}
+	if len(overview.Analytics.DurationByUser) != 55 || len(overview.Analytics.EventGroups) != 50 {
+		t.Fatal(overview.Analytics)
+	}
+}
+
+func TestTelemetryIncrementalBucketsPreserveTotalsAndRetryKeys(t *testing.T) {
+	s, u, _ := fixture(t)
+	ctx := context.Background()
+	if err := s.RegisterClient(ctx, core.Client{ID: "read", Name: "FastRead", Development: true, Redirects: []string{"http://127.0.0.1:3004/callback"}, Scopes: []string{"openid"}}, "second-client-secret-at-least-32-characters"); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Now().UTC().Truncate(24 * time.Hour).Add(-24 * time.Hour)
+	first := core.ActivityEventInput{IdempotencyKey: "first", Subject: u.ID, Module: "editor", MetricType: "active_seconds", ResourceID: "doc-1", Value: 3, OccurredAt: day.Add(5 * time.Minute)}
+	second := first
+	second.IdempotencyKey, second.Value, second.OccurredAt = "second", 7, day.Add(time.Minute)
+	legacy := first
+	legacy.IdempotencyKey, legacy.Value = "legacy", 2
+	if _, err := s.IngestActivityEvents(ctx, "write", []core.ActivityEventInput{legacy}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.IncrementActivityEvents(ctx, "write", []core.ActivityEventInput{first, legacy, first})
+	if err != nil || result.Accepted != 1 || result.Duplicates != 2 {
+		t.Fatal(result, err)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 5; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := s.IncrementActivityEvents(ctx, "write", []core.ActivityEventInput{second}); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	result, err = s.IngestActivityEvents(ctx, "write", []core.ActivityEventInput{second})
+	if err != nil || result.Accepted != 0 || result.Duplicates != 1 {
+		t.Fatal(result, err)
+	}
+	differentResource, nextDay, otherSubject := first, first, first
+	differentResource.IdempotencyKey, differentResource.ResourceID = "resource", "doc-2"
+	nextDay.IdempotencyKey, nextDay.OccurredAt = "next-day", day.Add(24*time.Hour).In(time.FixedZone("UTC-8", -8*3600))
+	otherSubject.IdempotencyKey, otherSubject.Subject = "other", "external"
+	if _, err := s.IncrementActivityEvents(ctx, "write", []core.ActivityEventInput{differentResource, nextDay, otherSubject}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.IncrementActivityEvents(ctx, "read", []core.ActivityEventInput{first}); err != nil {
+		t.Fatal(err)
+	}
+	var bucketRows, value, updates int64
+	var latest time.Time
+	if err := s.DB.QueryRow(ctx, `SELECT count(*), COALESCE(sum(value),0), COALESCE(sum(update_count),0), max(occurred_at)
+		FROM project_activity_events WHERE client_id='write' AND subject=$1 AND resource_id='doc-1' AND aggregation_day=$2`, u.ID, day.Format("2006-01-02")).Scan(&bucketRows, &value, &updates, &latest); err != nil || bucketRows != 1 || value != 10 || updates != 2 || !latest.Equal(first.OccurredAt) {
+		t.Fatal(bucketRows, value, updates, latest, err)
+	}
+	status, err := s.ClientTelemetryStatus(ctx, "write")
+	if err != nil || status.TotalEvents != 6 || status.Events24h != 6 {
+		t.Fatal(status, err)
+	}
+	overview, err := s.MonitoringOverview(ctx, core.MonitoringFilter{Range: "7d", IncludeAnalytics: true})
+	if err != nil || overview.Summary.TotalEvents != 7 || overview.Summary.TotalDurationSeconds != 24 || len(overview.Analytics.DurationByUser) != 2 || len(overview.Analytics.DurationByApp) != 2 {
+		t.Fatal(overview, err)
+	}
+	key := day.Format("2006-01-02")
+	if overview.Analytics.DurationByApp[0].Seconds[key] != 3 || overview.Analytics.DurationByApp[1].Seconds[key] != 18 {
+		t.Fatal(overview.Analytics.DurationByApp)
+	}
+	personal, err := s.MonitoringOverview(ctx, core.MonitoringFilter{Range: "7d", ClientID: "write", Subject: u.ID, IncludeAnalytics: true})
+	if err != nil || len(personal.Analytics.DurationByUser) != 0 || len(personal.Analytics.EventGroups) != 2 {
+		t.Fatal(personal, err)
+	}
+	group := personal.Analytics.EventGroups[1]
+	if group.EventCount != 4 || group.Value != 15 || !group.OccurredAt.Equal(first.OccurredAt) {
+		t.Fatal(group)
 	}
 }
