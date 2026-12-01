@@ -66,6 +66,7 @@ func tokenRequest(r op.TokenRequest) (*Token, error) {
 		t.SessionID = v.SessionID
 		t.Service = v.Service
 		t.FamilyID = v.FamilyID
+		t.Grant = v.Grant
 	case *op.DeviceAuthorizationState:
 		t.ClientID = v.ClientID
 		t.AuthTime = v.AuthTime
@@ -107,6 +108,9 @@ func (s *Store) validateTokenSubject(ctx context.Context, t *Token) error {
 func (s *Store) validateRefreshClient(ctx context.Context, t *Token) error {
 	client, err := s.Client(ctx, t.ClientID)
 	if err != nil || !slices.Contains(client.Grants, oidc.GrantTypeRefreshToken) || !slices.Contains(client.Scopes, oidc.ScopeOfflineAccess) {
+		return op.ErrInvalidRefreshToken
+	}
+	if t.Grant == "device_code" && (!client.Public || !slices.Contains(client.Grants, oidc.GrantTypeDeviceCode)) {
 		return op.ErrInvalidRefreshToken
 	}
 	for _, scope := range t.Scopes {
@@ -164,7 +168,10 @@ func (s *Store) CreateAccessAndRefreshTokens(ctx context.Context, r op.TokenRequ
 	if err = s.validateTokenSubject(ctx, t); err != nil {
 		return "", "", time.Time{}, err
 	}
-	if current != "" {
+	if current == "" && t.Grant == "device_code" && !slices.Contains(t.Scopes, oidc.ScopeOfflineAccess) {
+		return "", "", time.Time{}, ErrForbidden
+	}
+	if current != "" || t.Grant == "device_code" {
 		if err = s.validateRefreshClient(ctx, t); err != nil {
 			return "", "", time.Time{}, err
 		}

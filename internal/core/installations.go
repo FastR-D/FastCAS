@@ -73,8 +73,8 @@ func (s *Store) RegisterDeviceInstallation(ctx context.Context, token *Token, in
 	}
 	secret := RandomToken()
 	item := &DeviceInstallation{ID: RandomToken(), ClientID: token.ClientID, ClientName: client.Name, InstallationRef: installationRef}
-	err = s.DB.QueryRow(ctx, `INSERT INTO device_installations(id,client_id,subject,installation_ref,device_token_id,secret_hash)
- VALUES($1,$2,$3,$4::uuid,$5,$6) RETURNING created_at`, item.ID, item.ClientID, token.Subject, item.InstallationRef, token.ID, Hash(secret)).Scan(&item.CreatedAt)
+	err = s.DB.QueryRow(ctx, `INSERT INTO device_installations(id,client_id,subject,installation_ref,device_token_id,secret_hash,family_id)
+ VALUES($1,$2,$3,$4::uuid,$5,$6,NULLIF($7,'')) RETURNING created_at`, item.ID, item.ClientID, token.Subject, item.InstallationRef, token.ID, Hash(secret), active.FamilyID).Scan(&item.CreatedAt)
 	if err != nil {
 		return nil, "", classify(err)
 	}
@@ -153,13 +153,18 @@ func (s *Store) revokeDeviceInstallation(ctx context.Context, id, condition, val
 	}
 	defer tx.Rollback(ctx)
 	var alreadyRevoked bool
-	var deviceTokenID string
-	err = tx.QueryRow(ctx, `SELECT revoked_at IS NOT NULL,device_token_id FROM device_installations WHERE id=$1 AND `+condition+` FOR UPDATE`, id, value).Scan(&alreadyRevoked, &deviceTokenID)
+	var deviceTokenID, familyID string
+	err = tx.QueryRow(ctx, `SELECT revoked_at IS NOT NULL,device_token_id,COALESCE(family_id,'') FROM device_installations WHERE id=$1 AND `+condition+` FOR UPDATE`, id, value).Scan(&alreadyRevoked, &deviceTokenID, &familyID)
 	if err == pgx.ErrNoRows {
 		return ErrForbidden
 	}
 	if err != nil {
 		return err
+	}
+	if familyID != "" {
+		if _, err = tx.Exec(ctx, `UPDATE token_families SET revoked_at=COALESCE(revoked_at,now()) WHERE id=$1`, familyID); err != nil {
+			return err
+		}
 	}
 	if _, err = tx.Exec(ctx, `UPDATE access_tokens SET revoked_at=COALESCE(revoked_at,now()) WHERE id=$1`, deviceTokenID); err != nil {
 		return err

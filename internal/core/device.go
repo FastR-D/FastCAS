@@ -18,7 +18,8 @@ func (s *Store) StoreDeviceAuthorization(ctx context.Context, clientID, deviceCo
 	if err != nil || !slices.Contains(c.Grants, oidc.GrantTypeDeviceCode) || !c.Public {
 		return ErrForbidden
 	}
-	if len(scopes) == 0 || !slices.Contains(scopes, oidc.ScopeOpenID) || slices.Contains(scopes, oidc.ScopeOfflineAccess) {
+	if !slices.Contains(scopes, oidc.ScopeOpenID) ||
+		(slices.Contains(scopes, oidc.ScopeOfflineAccess) && !slices.Contains(c.Grants, oidc.GrantTypeRefreshToken)) {
 		return oidc.ErrInvalidScope()
 	}
 	for _, scope := range scopes {

@@ -216,3 +216,84 @@ func TestDeviceAuthorizationSingleUseAndBrowserConfirmation(t *testing.T) {
 		t.Fatalf("device code replay accepted: %s", body)
 	}
 }
+
+func TestDeviceRefreshAndInstallationRevocation(t *testing.T) {
+	store, b := setup(t)
+	ctx := context.Background()
+	client := core.Client{ID: "fastharness", Name: "FastHarness", Public: true,
+		Scopes: []string{"openid", "profile", "harness:use", "offline_access"},
+		Grants: []oidc.GrantType{oidc.GrantTypeDeviceCode}}
+	if err := store.RegisterClient(ctx, client, ""); err != nil {
+		t.Fatal(err)
+	}
+	params := url.Values{"client_id": {client.ID}, "scope": {"openid profile harness:use offline_access"}}
+	response, body := b.request("POST", "/oauth/device_authorization", params)
+	if response.StatusCode != 400 || !strings.Contains(string(body), "invalid_scope") {
+		t.Fatalf("offline access without refresh grant: %d %s", response.StatusCode, body)
+	}
+	if _, err := store.DB.Exec(ctx, `UPDATE applications SET config=jsonb_set(config,'{scopes}',(config->'scopes') - 'offline_access') WHERE id='fastharness'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec(ctx, `DELETE FROM schema_migrations WHERE version='025_fastharness_offline_access.sql'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	response, body = b.request("POST", "/oauth/device_authorization", params)
+	var device struct {
+		DeviceCode string `json:"device_code"`
+		UserCode   string `json:"user_code"`
+	}
+	if response.StatusCode != 200 || json.Unmarshal(body, &device) != nil || device.DeviceCode == "" {
+		t.Fatalf("device start: %d %s", response.StatusCode, body)
+	}
+	user, err := store.CreateIdentity(ctx, "harness@example.test", "Harness", "correct horse battery staple", "member")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.ConfirmDevice(ctx, device.UserCode, user.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	type tokenResponse struct {
+		Access  string `json:"access_token"`
+		Refresh string `json:"refresh_token"`
+	}
+	readTokens := func(resp *http.Response, raw []byte) tokenResponse {
+		t.Helper()
+		var tokens tokenResponse
+		if resp.StatusCode != 200 || json.Unmarshal(raw, &tokens) != nil || tokens.Access == "" || tokens.Refresh == "" {
+			t.Fatalf("renewable token response: HTTP %d", resp.StatusCode)
+		}
+		return tokens
+	}
+	first := readTokens(b.request("POST", "/oauth/token", url.Values{"client_id": {client.ID}, "grant_type": {string(oidc.GrantTypeDeviceCode)}, "device_code": {device.DeviceCode}}))
+	token, err := store.DeviceAccessToken(ctx, first.Access, b.issuer)
+	if err != nil || token.FamilyID == "" {
+		t.Fatalf("initial device credential: %v", err)
+	}
+	item, _, err := store.RegisterDeviceInstallation(ctx, token, "550e8400-e29b-41d4-a716-446655440000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refresh := url.Values{"client_id": {client.ID}, "grant_type": {"refresh_token"}, "refresh_token": {first.Refresh}}
+	second := readTokens(b.request("POST", "/oauth/token", refresh))
+	active, err := store.DeviceAccessToken(ctx, second.Access, b.issuer)
+	if err != nil || active.FamilyID != token.FamilyID || second.Refresh == first.Refresh {
+		t.Fatalf("refresh lost the device credential or its rotation: %v", err)
+	}
+	if _, _, err = store.RegisterDeviceInstallation(ctx, active, "fdc95bb0-943a-49ee-b5da-770a681d8b93"); err == nil {
+		t.Fatal("one token family registered twice")
+	}
+	if err = store.RevokeDeviceInstallation(ctx, item.ID, user.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.DeviceAccessToken(ctx, second.Access, b.issuer); err != core.ErrUnauthorized {
+		t.Fatalf("revoked installation accepted the rotated access token: %v", err)
+	}
+	refresh.Set("refresh_token", second.Refresh)
+	response, body = b.request("POST", "/oauth/token", refresh)
+	if response.StatusCode != 400 || !strings.Contains(string(body), "invalid_grant") {
+		t.Fatalf("revoked installation refreshed: %d %s", response.StatusCode, body)
+	}
+}
