@@ -1,7 +1,10 @@
 {
   "id": "agenthost",
   "name": "AgentHost",
-  "redirect_uris": ["https://agenthost.fastrd.io/api/auth/fastcas/callback"],
+  "redirect_uris": [
+    "https://agenthost.fastrd.io/api/auth/fastcas/callback",
+    "https://labs.fastrd.io/api/auth/fastcas/callback"
+  ],
   "scopes": ["openid", "profile"],
   "grant_types": ["authorization_code"]
 }
