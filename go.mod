@@ -7,15 +7,15 @@ toolchain go1.26.8
 require (
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/zitadel/oidc/v3 v3.52.0
-	golang.org/x/crypto v0.59.0
+	github.com/zitadel/oidc/v3 v3.55.1
+	golang.org/x/crypto v0.61.0
 )
 
-require github.com/coreos/go-oidc/v3 v3.21.0
+require github.com/coreos/go-oidc/v3 v3.22.0
 
 require (
 	github.com/FastR-D/FastCAS/sdk/go v0.1.2
-	github.com/bmatcuk/doublestar/v4 v4.10.4 // indirect
+	github.com/bmatcuk/doublestar/v4 v4.10.7 // indirect
 	github.com/boombuler/barcode v1.0.1-0.20190219062509-6c824513bacc // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/go-chi/chi/v5 v5.5.0
@@ -36,8 +36,8 @@ require (
 	go.opentelemetry.io/otel/trace v1.46.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/sys v0.51.0
+	golang.org/x/text v0.45.0 // indirect
 )
 
 replace github.com/FastR-D/FastCAS/sdk/go => ./sdk/go
