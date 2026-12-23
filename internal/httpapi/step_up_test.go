@@ -47,9 +47,6 @@ func TestCodeOnlyStepUpRequiresLiveSessionOriginCSRFAndOneTimeProof(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = api.ConfigureGitHub("fixture-id", "fixture-secret", ""); err != nil {
-		t.Fatal(err)
-	}
 	stale := func() {
 		t.Helper()
 		_, err := store.DB.Exec(ctx, `UPDATE browser_sessions SET authenticated_at=now()-interval '10 minutes',mfa_at=now()-interval '10 minutes' WHERE id=$1`, session.ID)
@@ -100,9 +97,6 @@ func TestCodeOnlyStepUpRequiresLiveSessionOriginCSRFAndOneTimeProof(t *testing.T
 	}
 	if status, _ := request("GET", "/api/v1/admin/identities", "", "", "", token); status != 200 {
 		t.Fatal("verified administrator still denied", status)
-	}
-	if status, result := request("POST", "/api/v1/me/github", "{}", "http://127.0.0.1:8900", csrfToken, token); status != 200 || result["authorization_url"] == "" {
-		t.Fatalf("GitHub binding did not accept step-up: %d %v", status, result)
 	}
 	stale()
 	if status, _ := verify(codes[0], "http://127.0.0.1:8900", csrfToken, token); status != 401 {

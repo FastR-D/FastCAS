@@ -10,9 +10,10 @@ import (
 
 type ManagedIdentity struct {
 	Identity
-	CreatedAt    time.Time `json:"created_at"`
-	MFAEnabled   bool      `json:"mfa_enabled"`
-	ClaimPending bool      `json:"claim_pending"`
+	CreatedAt     time.Time `json:"created_at"`
+	MFAEnabled    bool      `json:"mfa_enabled"`
+	ClaimPending  bool      `json:"claim_pending"`
+	LoginKeyBound bool      `json:"login_key_bound"`
 }
 
 // Use the same lock as status changes so concurrent demotions/deletions cannot
@@ -85,8 +86,9 @@ func (s *Store) UpdateIdentity(ctx context.Context, actor, id, email, name, role
 	var updated ManagedIdentity
 	updated.ClaimPending = claimPending
 	err = tx.QueryRow(ctx, `UPDATE identities SET name=$2,email=$3,role=$4,email_verified=CASE WHEN email=$3 THEN email_verified ELSE false END
-	 WHERE id=$1 RETURNING id,email,name,role,status,email_verified,created_at,mfa_secret IS NOT NULL`, id, name, email, role).Scan(
-		&updated.ID, &updated.Email, &updated.Name, &updated.Role, &updated.Status, &updated.EmailVerified, &updated.CreatedAt, &updated.MFAEnabled)
+	 WHERE id=$1 RETURNING id,email,name,role,status,email_verified,created_at,mfa_secret IS NOT NULL,
+	 EXISTS(SELECT 1 FROM login_keys WHERE identity_id=identities.id AND revoked_at IS NULL)`, id, name, email, role).Scan(
+		&updated.ID, &updated.Email, &updated.Name, &updated.Role, &updated.Status, &updated.EmailVerified, &updated.CreatedAt, &updated.MFAEnabled, &updated.LoginKeyBound)
 	if err != nil {
 		return nil, classify(err)
 	}
@@ -145,6 +147,7 @@ func (s *Store) DeleteIdentity(ctx context.Context, actor, id string) error {
 		`UPDATE device_installations SET revoked_at=COALESCE(revoked_at,now()) WHERE subject=$1`,
 		`UPDATE exchange_consents SET revoked_at=COALESCE(revoked_at,now()) WHERE subject=$1`,
 		`DELETE FROM recovery_codes WHERE identity_id=$1`,
+		`DELETE FROM login_keys WHERE identity_id=$1`,
 		`DELETE FROM github_accounts WHERE identity_id=$1`,
 		`DELETE FROM github_flows WHERE subject=$1`,
 		`UPDATE identities SET deleted_at=now(),status='disabled',status_version=status_version+1,

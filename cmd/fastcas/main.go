@@ -31,12 +31,13 @@ func env(name, fallback string) string {
 }
 func run() error {
 	if len(os.Args) < 2 {
-		return errors.New("usage: fastcas init-keys|rotate-keys|migrate|bootstrap|register-client|serve|doctor|check-outbox|fence-restore")
+		return errors.New("usage: fastcas init-keys|rotate-keys|migrate|bootstrap|create-admin|login-key|backfill-login-keys|register-client|serve|doctor|check-outbox|fence-restore")
 	}
 	cmd := os.Args[1]
 	flags := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	keys := flags.String("keys", env("FASTCAS_KEYS_DIR", ".local/keys"), "private key directory")
 	file := flags.String("file", "", "application registration JSON file (secret comes from FASTCAS_CLIENT_SECRET)")
+	email := flags.String("email", "", "identity email for the login-key command")
 	retain := flags.Duration("retain", 24*time.Hour, "old signing public-key retention (offline rotation)")
 	emergency := flags.Bool("emergency", false, "remove all previous signing keys; requires coordinated verifier cache invalidation")
 	maxPendingAge := flags.Duration("max-pending-age", 30*time.Second, "alert if an undelivered event is older than this")
@@ -112,8 +113,53 @@ func run() error {
 		if count != 0 {
 			return errors.New("administrator already exists")
 		}
-		_, err = store.CreateIdentity(ctx, os.Getenv("FASTCAS_ADMIN_EMAIL"), env("FASTCAS_ADMIN_NAME", "FastCAS Administrator"), os.Getenv("FASTCAS_ADMIN_PASSWORD"), "admin")
-		return err
+		user, key, err := store.CreateIdentityWithLoginKey(ctx, os.Getenv("FASTCAS_ADMIN_EMAIL"), env("FASTCAS_ADMIN_NAME", "FastCAS Administrator"), os.Getenv("FASTCAS_ADMIN_PASSWORD"), "admin")
+		if err != nil {
+			return err
+		}
+		fmt.Printf("administrator created: %s\nlogin key (shown once): %s\n", user.Email, key)
+		return nil
+	case "create-admin":
+		email := os.Getenv("FASTCAS_ADMIN_EMAIL")
+		password := os.Getenv("FASTCAS_ADMIN_PASSWORD")
+		if email == "" || password == "" {
+			return errors.New("FASTCAS_ADMIN_EMAIL and FASTCAS_ADMIN_PASSWORD are required")
+		}
+		user, key, err := store.CreateIdentityWithLoginKey(ctx, email, env("FASTCAS_ADMIN_NAME", "FastCAS Administrator"), password, "admin")
+		if err != nil {
+			if errors.Is(err, core.ErrConflict) {
+				return errors.New("an identity with this email already exists")
+			}
+			return err
+		}
+		fmt.Printf("administrator created: %s\nlogin key (shown once): %s\nsign in to issue invitation credentials\n", user.Email, key)
+		return nil
+	case "login-key":
+		if *email == "" {
+			return errors.New("--email is required")
+		}
+		user, issued, err := store.ResetLoginKeyByEmail(ctx, "system", *email)
+		if errors.Is(err, core.ErrForbidden) {
+			return errors.New("identity not found, disabled, or waiting for account claim")
+		}
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s\t%s\n", user.Email, issued.LoginKey)
+		return nil
+	case "backfill-login-keys":
+		items, err := store.BackfillLoginKeys(ctx, "system")
+		if err != nil {
+			return err
+		}
+		if len(items) == 0 {
+			fmt.Println("all eligible identities already have login keys")
+			return nil
+		}
+		for _, item := range items {
+			fmt.Printf("%s\t%s\n", item.Email, item.LoginKey)
+		}
+		return nil
 	case "register-client":
 		if *file == "" {
 			return errors.New("--file is required")
@@ -134,12 +180,6 @@ func run() error {
 		}
 		api, err := httpapi.New(store, env("FASTCAS_ISSUER", "http://127.0.0.1:8900"), store.Dev)
 		if err != nil {
-			return err
-		}
-		if err = api.ConfigureGitHub(os.Getenv("FASTCAS_GITHUB_CLIENT_ID"), os.Getenv("FASTCAS_GITHUB_CLIENT_SECRET"), os.Getenv("FASTCAS_GITHUB_REGISTRATION_ORG")); err != nil {
-			return err
-		}
-		if err = api.ConfigureGitHubTokenAddress(os.Getenv("FASTCAS_GITHUB_TOKEN_ADDRESS")); err != nil {
 			return err
 		}
 		if secret := os.Getenv("FASTCAS_PROXY_SECRET"); secret != "" {

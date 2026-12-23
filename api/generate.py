@@ -56,13 +56,13 @@ S = {
     "RegisterDeviceInstallation": obj({"installation_id": string(format="uuid")}, ("installation_id",)),
     "RegisteredDeviceInstallation": obj({"installation": ref("DeviceInstallation"), "management_secret": string()}, ("installation", "management_secret"), "The management secret is returned once and only authorizes reading/revoking this installation."),
     "DeviceInstallationPage": obj({"installations": array(ref("DeviceInstallation")), "next_cursor": string()}, ("installations", "next_cursor")),
-    "Me": obj({"user": ref("Identity"), "session": ref("BrowserSession"), "csrf": string(), "mfa_enabled": {"type": "boolean"}, "password_enabled": {"type": "boolean"}, "github_enabled": {"type": "boolean"}, "github_account": {"anyOf": [ref("GitHubAccount"), {"type": "null"}]}}, ("user", "session", "csrf", "mfa_enabled", "password_enabled", "github_enabled", "github_account")),
-    "GitHubAccount": obj({"id": integer(format="int64"), "login": string()}, ("id", "login")),
-    "GitHubAuthorization": obj({"authorization_url": string(format="uri")}, ("authorization_url",)),
+    "LoginKeyStatus": obj({"bound": {"type": "boolean"}, "hint": string(), "created_at": {"type": ["string", "null"], "format": "date-time"}, "last_used_at": {"type": ["string", "null"], "format": "date-time"}}, ("bound", "hint", "created_at", "last_used_at")),
+    "IssuedLoginKey": obj({"login_key": string(description="Plaintext login key; shown only once."), "hint": string(), "created_at": string(format="date-time")}, ("login_key", "hint", "created_at"), "The key is returned once; only its SHA-256 hash and hint are stored."),
+    "Me": obj({"user": ref("Identity"), "session": ref("BrowserSession"), "csrf": string(), "mfa_enabled": {"type": "boolean"}, "password_enabled": {"type": "boolean"}, "login_key": ref("LoginKeyStatus")}, ("user", "session", "csrf", "mfa_enabled", "password_enabled", "login_key")),
     "RedeemCredential": obj({"token": string(), "name": string(), "password": string()}, ("token", "password")),
     "RedeemInvitation": obj({"token": string(), "name": string(), "email": string(format="email", description="Required for reusable invitations."), "password": string()}, ("token", "name", "password")),
     "RedeemClaim": obj({"token": string(), "account_token": string(description="The account-specific binding proof required with a reusable invitation."), "name": string(), "password": string(minLength=12, maxLength=256)}, ("token", "name", "password")),
-    "RedeemedCredential": obj({"user": ref("Identity"), "login_required": {"type": "boolean"}}, ("user", "login_required")),
+    "RedeemedCredential": obj({"user": ref("Identity"), "login_required": {"type": "boolean"}, "login_key": string(description="Plaintext login key for a newly created or claimed account; shown only once.")}, ("user", "login_required")),
     "RedeemMFAReset": obj({"token": string(), "password": string()}, ("token", "password")),
     "RedeemedMFAReset": obj({"login_required": {"type": "boolean"}}, ("login_required",)),
     "MFAConfirm": obj({"code": string()}, ("code",)),
@@ -90,7 +90,9 @@ S = {
     "ApplicationCapabilities": obj({"grant_types": ref("StringList"), "scopes": ref("StringList"), "resources": ref("StringList")}, ("grant_types", "scopes", "resources")),
 }
 
-S["ManagedIdentity"] = obj({**S["Identity"]["properties"], "created_at": string(format="date-time"), "mfa_enabled": {"type": "boolean"}, "claim_pending": {"type": "boolean"}}, (*S["Identity"]["required"], "created_at", "mfa_enabled", "claim_pending"))
+S["ManagedIdentity"] = obj({**S["Identity"]["properties"], "created_at": string(format="date-time"), "mfa_enabled": {"type": "boolean"}, "claim_pending": {"type": "boolean"}, "login_key_bound": {"type": "boolean"}}, (*S["Identity"]["required"], "created_at", "mfa_enabled", "claim_pending", "login_key_bound"))
+S["BackfilledLoginKey"] = obj({**S["IssuedLoginKey"]["properties"], "identity_id": string(), "email": string(format="email"), "name": string()}, ("identity_id", "email", "name", "login_key", "hint", "created_at"))
+S["BackfilledLoginKeys"] = obj({"login_keys": array(ref("BackfilledLoginKey"))}, ("login_keys",))
 S["IssueCredential"]["allOf"] = [
     {"if": {"properties": {"kind": {"const": "reusable_invite"}}},
      "then": {"required": ["operations", "max_uses", "expires_in_hours"]}, "else": {"required": ["email"]}},
@@ -173,8 +175,10 @@ add("/api/v1/me/mfa/verify", "post", "verifySessionMFA", "Refresh current sessio
 add("/api/v1/me/mfa/confirm", "post", "confirmMFA", "Confirm authenticator enrollment", browser, response(ref("MFARecovery")), body="MFAConfirm")
 add("/api/v1/me/mfa/recovery-codes", "post", "rotateMFARecoveryCodes", "Replace all one-time MFA recovery codes after recent password and MFA verification", browser, response(ref("MFARecovery")))
 add("/api/v1/me/reauthenticate", "post", "reauthenticate", "Refresh recent authentication", browser, response(None, 204), body="Reauthenticate")
-add("/api/v1/me/password", "post", "changePassword", "Change the FastCAS password, or set an initial password within five minutes of GitHub login (empty current_password); require MFA when enabled and revoke sessions and authorizations", browser, response(None, 204), body="ChangePassword")
-add("/api/v1/me/github", "post", "bindGitHub", "Start GitHub account binding after recent authentication and MFA when enabled", browser, response(ref("GitHubAuthorization")))
+add("/api/v1/me/password", "post", "changePassword", "Change the FastCAS password; require MFA when enabled and revoke sessions and authorizations", browser, response(None, 204), body="ChangePassword")
+add("/api/v1/me/login-key", "get", "getMyLoginKey", "Read whether my account is bound to a login key", browser, response(ref("LoginKeyStatus")))
+add("/api/v1/me/login-key/reset", "post", "resetMyLoginKey", "Generate or replace my login key", browser, response(ref("IssuedLoginKey")), description="Accounts with MFA enabled must have authenticated with MFA within the last five minutes. The previous key stops working immediately.")
+add("/api/v1/me/login-key/revoke", "post", "revokeMyLoginKey", "Revoke my login key", browser, response(None, 204), description="Accounts with MFA enabled must have authenticated with MFA within the last five minutes.")
 add("/api/v1/me/links", "get", "listMyLinks", "List my FastCAS account bindings", browser, response(array(ref("AccountLink"))))
 add("/api/v1/me/links/{id}/revoke", "post", "revokeMyLink", "Revoke my binding after recent authentication", browser, link, body="Version", params=("id",))
 add("/api/v1/device-installations", "post", "registerDeviceInstallation", "Register one local installation after approved device authorization", "deviceAccess", response(ref("RegisteredDeviceInstallation"), 201), body="RegisterDeviceInstallation")
@@ -192,6 +196,10 @@ add("/api/v1/admin/identities", "get", "listIdentities", "List FastCAS users", a
 add("/api/v1/admin/identities/{id}", "post", "updateIdentity", "Edit a FastCAS user's name, email and role", admin, response(ref("ManagedIdentity")), body="UpdateIdentity", params=("id",), description="Email/role changes revoke existing FastCAS sessions and authorizations. The current user cannot change their own role; the last active administrator is protected.")
 add("/api/v1/admin/identities/{id}/delete", "post", "deleteIdentity", "Delete a FastCAS user and revoke sessions, bindings and authorizations", admin, response(None, 204), params=("id",), description="Removes the user from lists, clears credentials and profile, and retains an inactive subject tombstone and audit history. Self-deletion and removal of the last active administrator are rejected. Project-local accounts and content are preserved.")
 add("/api/v1/admin/identities/{id}/status", "post", "setIdentityStatus", "Enable or disable a FastCAS identity", admin, response(None, 204), body="IdentityStatus", params=("id",))
+add("/api/v1/admin/identities/{id}/login-key", "get", "getIdentityLoginKey", "Read whether a user is bound to a login key", admin, response(ref("LoginKeyStatus")), params=("id",))
+add("/api/v1/admin/identities/{id}/login-key/reset", "post", "resetIdentityLoginKey", "Generate or replace a user's login key", admin, response(ref("IssuedLoginKey")), params=("id",), description="Returns the plaintext key once; the previous key stops working immediately. Disabled, deleted, and unclaimed imported accounts cannot receive a key.")
+add("/api/v1/admin/identities/{id}/login-key/revoke", "post", "revokeIdentityLoginKey", "Revoke a user's login key", admin, response(None, 204), params=("id",))
+add("/api/v1/admin/login-keys/backfill", "post", "backfillLoginKeys", "Issue login keys to existing accounts that have none", admin, response(ref("BackfilledLoginKeys")), description="Returns each newly issued plaintext key once. Unclaimed FastResearch imports are skipped until claimed.")
 add("/api/v1/admin/credentials", "post", "issueCredential", "Issue a FastCAS invitation, account binding proof, or recovery credential", admin, response(ref("CreatedCredential"), 201), body="IssueCredential")
 add("/api/v1/admin/applications", "get", "listApplications", "List registered applications", admin, response(array(ref("Client"))), params=("after",))
 add("/api/v1/admin/applications", "post", "createApplication", "Register an application", admin, response(ref("CreatedApplication"), 201), body="CreateApplication")

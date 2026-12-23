@@ -59,6 +59,13 @@ func (s *Store) IssueClaim(ctx context.Context, actor, target, email string, pro
 }
 
 func (s *Store) RedeemClaim(ctx context.Context, raw, accountToken, name, password string) (*Identity, error) {
+	user, _, err := s.RedeemClaimWithLoginKey(ctx, raw, accountToken, name, password)
+	return user, err
+}
+
+// RedeemClaimWithLoginKey also binds and returns the claimed account's login
+// key plaintext once.
+func (s *Store) RedeemClaimWithLoginKey(ctx context.Context, raw, accountToken, name, password string) (*Identity, string, error) {
 	name = strings.TrimSpace(name)
 	kind, proof := "claim", raw
 	reusable := IsReusableInvite(raw)
@@ -66,7 +73,7 @@ func (s *Store) RedeemClaim(ctx context.Context, raw, accountToken, name, passwo
 		kind, proof = "claim_proof", strings.TrimSpace(accountToken)
 	}
 	if name == "" || len(name) > 200 || proof == "" || len(proof) > 128 {
-		return nil, ErrExpired
+		return nil, "", ErrExpired
 	}
 	hash := Hash(proof)
 	var id string
@@ -74,18 +81,18 @@ func (s *Store) RedeemClaim(ctx context.Context, raw, accountToken, name, passwo
  WHERE c.token_hash=$1 AND c.kind=$2 AND c.expires_at>now() AND c.consumed_at IS NULL
  AND f.claimed_at IS NULL AND f.legacy_name=$3`, hash, kind, name).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrExpired
+		return nil, "", ErrExpired
 	}
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	encoded, err := HashPassword(password)
 	if err != nil {
-		return nil, ErrForbidden
+		return nil, "", ErrForbidden
 	}
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer tx.Rollback(ctx)
 	// Issuance, redemption and account administration take the identity lock first.
@@ -95,39 +102,43 @@ func (s *Store) RedeemClaim(ctx context.Context, raw, accountToken, name, passwo
  AND i.password_hash='' AND i.mfa_secret IS NULL AND f.claimed_at IS NULL
  AND NOT EXISTS(SELECT 1 FROM github_accounts WHERE identity_id=i.id) FOR UPDATE OF i`, id).Scan(&locked)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrExpired
+		return nil, "", ErrExpired
 	}
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if reusable {
 		if err = consumeReusableInvite(ctx, tx, raw, "claim"); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 	}
 	var email string
 	err = tx.QueryRow(ctx, `UPDATE one_time_credentials SET consumed_at=now()
  WHERE token_hash=$1 AND identity_id=$2 AND kind=$3 AND expires_at>now() AND consumed_at IS NULL RETURNING email`, hash, id, kind).Scan(&email)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrExpired
+		return nil, "", ErrExpired
 	}
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	var user Identity
 	err = tx.QueryRow(ctx, `UPDATE identities SET email=$2,password_hash=$3,email_verified=false WHERE id=$1
  RETURNING id,email,name,role,status,email_verified`, id, email, encoded).Scan(&user.ID, &user.Email, &user.Name, &user.Role, &user.Status, &user.EmailVerified)
 	if err != nil {
-		return nil, classify(err)
+		return nil, "", classify(err)
 	}
 	if _, err = tx.Exec(ctx, `UPDATE fastresearch_imports SET claimed_at=now() WHERE identity_id=$1`, id); err != nil {
-		return nil, err
+		return nil, "", err
+	}
+	key, err := insertLoginKey(ctx, tx, id)
+	if err != nil {
+		return nil, "", err
 	}
 	if err = audit(ctx, tx, id, "credential.redeem."+kind, id); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return &user, nil
+	return &user, key.LoginKey, nil
 }

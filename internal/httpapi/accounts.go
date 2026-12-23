@@ -24,9 +24,11 @@ func (s *Server) accountRoutes(r chi.Router) {
 	r.Post("/api/v1/me/mfa/recovery-codes", s.rotateMFARecoveryCodes)
 	r.Post("/api/v1/me/reauthenticate", s.reauthenticate)
 	r.Post("/api/v1/me/password", s.changePassword)
-	r.Post("/api/v1/me/github", s.githubBind)
 	r.Get("/api/v1/me/links", s.myLinks)
 	r.Post("/api/v1/me/links/{id}/revoke", s.myRevoke)
+	r.Get("/api/v1/me/login-key", s.myLoginKey)
+	r.Post("/api/v1/me/login-key/reset", s.resetMyLoginKey)
+	r.Post("/api/v1/me/login-key/revoke", s.revokeMyLoginKey)
 	r.Get("/api/v1/me/device-installations", s.myDeviceInstallations)
 	r.Post("/api/v1/me/device-installations/{id}/revoke", s.revokeMyDeviceInstallation)
 	r.Post("/api/v1/device-installations", s.registerDeviceInstallation)
@@ -41,6 +43,10 @@ func (s *Server) accountRoutes(r chi.Router) {
 	r.Post("/api/v1/admin/identities/{id}", s.updateIdentity)
 	r.Post("/api/v1/admin/identities/{id}/delete", s.deleteIdentity)
 	r.Post("/api/v1/admin/identities/{id}/status", s.identityStatus)
+	r.Get("/api/v1/admin/identities/{id}/login-key", s.identityLoginKey)
+	r.Post("/api/v1/admin/identities/{id}/login-key/reset", s.resetIdentityLoginKey)
+	r.Post("/api/v1/admin/identities/{id}/login-key/revoke", s.revokeIdentityLoginKey)
+	r.Post("/api/v1/admin/login-keys/backfill", s.backfillLoginKeys)
 	r.Post("/api/v1/admin/credentials", s.issueCredential)
 	r.Get("/api/v1/admin/applications", s.applications)
 	r.Post("/api/v1/admin/applications", s.createApplication)
@@ -306,28 +312,33 @@ func (s *Server) redeem(w http.ResponseWriter, r *http.Request, kind string) {
 		return
 	}
 	var user *core.Identity
+	var loginKey string
 	token := strings.TrimSpace(input.Token)
 	switch {
 	case kind == "claim":
-		user, err = s.Store.RedeemClaim(r.Context(), token, input.AccountToken, input.Name, input.Password)
+		user, loginKey, err = s.Store.RedeemClaimWithLoginKey(r.Context(), token, input.AccountToken, input.Name, input.Password)
 		if errors.Is(err, core.ErrConflict) {
 			problem(w, 409, "claim_email_unavailable", "登录邮箱已被占用，请联系管理员重新签发邀请码")
 			return
 		}
 	case kind == "invite" && core.IsReusableInvite(token):
-		user, err = s.Store.RedeemReusableRegistration(r.Context(), token, input.Email, input.Name, input.Password)
+		user, loginKey, err = s.Store.RedeemReusableRegistrationWithLoginKey(r.Context(), token, input.Email, input.Name, input.Password)
 		if errors.Is(err, core.ErrConflict) {
 			problem(w, 409, "invite_email_unavailable", "登录邮箱已被占用")
 			return
 		}
 	default:
-		user, err = s.Store.RedeemCredential(r.Context(), kind, input.Token, input.Name, input.Password)
+		user, loginKey, err = s.Store.RedeemCredentialWithLoginKey(r.Context(), kind, input.Token, input.Name, input.Password)
 	}
 	if err != nil {
 		failure(w, err)
 		return
 	}
-	send(w, 200, map[string]any{"user": user, "login_required": true})
+	result := map[string]any{"user": user, "login_required": true}
+	if loginKey != "" {
+		result["login_key"] = loginKey
+	}
+	send(w, 200, result)
 }
 func (s *Server) myLinks(w http.ResponseWriter, r *http.Request) {
 	session, ok := s.authenticated(w, r, false)
@@ -447,7 +458,8 @@ func (s *Server) identities(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := s.Store.DB.Query(r.Context(), `SELECT id,email,name,role,status,email_verified,created_at,mfa_secret IS NOT NULL,
-	 EXISTS(SELECT 1 FROM fastresearch_imports WHERE identity_id=identities.id AND claimed_at IS NULL)
+	 EXISTS(SELECT 1 FROM fastresearch_imports WHERE identity_id=identities.id AND claimed_at IS NULL),
+	 EXISTS(SELECT 1 FROM login_keys WHERE identity_id=identities.id AND revoked_at IS NULL)
 	 FROM identities WHERE id>$1 AND deleted_at IS NULL ORDER BY id LIMIT 100`, r.URL.Query().Get("after"))
 	if err != nil {
 		failure(w, err)
@@ -457,7 +469,7 @@ func (s *Server) identities(w http.ResponseWriter, r *http.Request) {
 	list := []core.ManagedIdentity{}
 	for rows.Next() {
 		var i core.ManagedIdentity
-		if err = rows.Scan(&i.ID, &i.Email, &i.Name, &i.Role, &i.Status, &i.EmailVerified, &i.CreatedAt, &i.MFAEnabled, &i.ClaimPending); err != nil {
+		if err = rows.Scan(&i.ID, &i.Email, &i.Name, &i.Role, &i.Status, &i.EmailVerified, &i.CreatedAt, &i.MFAEnabled, &i.ClaimPending, &i.LoginKeyBound); err != nil {
 			failure(w, err)
 			return
 		}

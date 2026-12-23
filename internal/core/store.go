@@ -121,24 +121,45 @@ func validEmail(email string) (string, error) {
 }
 
 func (s *Store) CreateIdentity(ctx context.Context, email, name, password, role string) (*Identity, error) {
+	user, _, err := s.CreateIdentityWithLoginKey(ctx, email, name, password, role)
+	return user, err
+}
+
+// CreateIdentityWithLoginKey creates an identity together with its bound login
+// key, returning the plaintext key once for the caller to deliver.
+func (s *Store) CreateIdentityWithLoginKey(ctx context.Context, email, name, password, role string) (*Identity, string, error) {
 	email, err := validEmail(email)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if role != "member" && role != "admin" {
-		return nil, ErrForbidden
+		return nil, "", ErrForbidden
 	}
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 200 {
-		return nil, errors.New("name required (maximum 200 bytes)")
+		return nil, "", errors.New("name required (maximum 200 bytes)")
 	}
 	encoded, err := HashPassword(password)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	defer tx.Rollback(ctx)
 	user := &Identity{ID: RandomToken(), Email: email, Name: name, Role: role, Status: "active"}
-	_, err = s.DB.Exec(ctx, `INSERT INTO identities(id,email,name,password_hash,role) VALUES($1,$2,$3,$4,$5)`, user.ID, email, name, encoded, role)
-	return user, classify(err)
+	if _, err = tx.Exec(ctx, `INSERT INTO identities(id,email,name,password_hash,role) VALUES($1,$2,$3,$4,$5)`, user.ID, email, name, encoded, role); err != nil {
+		return nil, "", classify(err)
+	}
+	key, err := insertLoginKey(ctx, tx, user.ID)
+	if err != nil {
+		return nil, "", classify(err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return nil, "", err
+	}
+	return user, key.LoginKey, nil
 }
 
 func (s *Store) Identity(ctx context.Context, id string) (*Identity, error) {

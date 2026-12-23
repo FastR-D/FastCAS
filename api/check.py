@@ -4,6 +4,7 @@
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -80,7 +81,7 @@ for path, methods in document["paths"].items():
             if not any(item["name"] == name and item["in"] == "path" and item["required"] for item in operation.get("parameters", [])):
                 raise SystemExit(f"path parameter {name} missing: {method.upper()} {path}")
 
-generated = subprocess.run(["python3", str(API / "generate.py"), "--check"], cwd=ROOT, check=True, capture_output=True)
+generated = subprocess.run([sys.executable, str(API / "generate.py"), "--check"], cwd=ROOT, check=True, capture_output=True)
 if generated.stdout or generated.stderr:
     raise SystemExit("generator wrote unexpected output")
 print(f"OpenAPI contract checked: {len(documented)} implemented JSON operations")

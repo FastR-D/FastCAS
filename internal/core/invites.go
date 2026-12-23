@@ -67,33 +67,44 @@ func consumeReusableInvite(ctx context.Context, tx pgx.Tx, raw, operation string
 }
 
 func (s *Store) RedeemReusableRegistration(ctx context.Context, raw, email, name, password string) (*Identity, error) {
+	user, _, err := s.RedeemReusableRegistrationWithLoginKey(ctx, raw, email, name, password)
+	return user, err
+}
+
+// RedeemReusableRegistrationWithLoginKey also returns the newly bound login
+// key's plaintext once.
+func (s *Store) RedeemReusableRegistrationWithLoginKey(ctx context.Context, raw, email, name, password string) (*Identity, string, error) {
 	email, err := validEmail(email)
 	name = strings.TrimSpace(name)
 	if err != nil || strings.HasSuffix(email, importedEmailSuffix) || name == "" || len(name) > 200 {
-		return nil, ErrForbidden
+		return nil, "", ErrForbidden
 	}
 	encoded, err := HashPassword(password)
 	if err != nil {
-		return nil, ErrForbidden
+		return nil, "", ErrForbidden
 	}
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer tx.Rollback(ctx)
 	if err = consumeReusableInvite(ctx, tx, raw, "register"); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	user := &Identity{ID: RandomToken(), Email: email, Name: name, Role: "member", Status: "active"}
 	if _, err = tx.Exec(ctx, `INSERT INTO identities(id,email,name,password_hash) VALUES($1,$2,$3,$4)`,
 		user.ID, email, name, encoded); err != nil {
-		return nil, classify(err)
+		return nil, "", classify(err)
+	}
+	key, err := insertLoginKey(ctx, tx, user.ID)
+	if err != nil {
+		return nil, "", err
 	}
 	if err = audit(ctx, tx, user.ID, "credential.redeem.reusable_registration", user.ID); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return user, nil
+	return user, key.LoginKey, nil
 }

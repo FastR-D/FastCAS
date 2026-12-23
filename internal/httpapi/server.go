@@ -27,7 +27,6 @@ type Server struct {
 	ProxySecret    string
 	handler        http.Handler
 	authAssets     authAssets
-	github         *gitHubProvider
 }
 
 func New(store *core.Store, issuer string, dev bool) (*Server, error) {
@@ -69,9 +68,6 @@ func New(store *core.Store, issuer string, dev bool) (*Server, error) {
 	r.Get("/login", s.loginPage)
 	r.Get("/authorize/continue", s.loginPage)
 	r.Post("/login", s.login)
-	r.Post("/auth/github/start", s.githubStart)
-	r.Get("/auth/github/callback", s.githubCallback)
-	r.Post("/auth/github/mfa", s.githubMFA)
 	r.Get("/device", s.devicePage)
 	r.Post("/device", s.deviceConfirm)
 	r.Get("/api/v1/me", s.me)
@@ -200,7 +196,6 @@ var loginTemplate = authTemplate("login", `<!doctype html><html lang="zh-CN" dat
 {{if .Link}}<p>为项目账号 {{.Link.LocalRef}} 完成 FastCAS 认证。项目密码和内容不会交给 FastCAS。</p>{{else}}<p>允许该应用读取以下身份信息并登录：</p>{{end}}<p>{{.Scopes}}</p>
 <form method="post" action="/login"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="auth_request_id" value="{{.RequestID}}"><button class="fastui-button fastui-button--primary" name="action" value="approve">确认并继续</button></form>
 {{else}}
-{{if .GitHubEnabled}}<form method="post" action="/auth/github/start"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="auth_request_id" value="{{.RequestID}}"><input type="hidden" name="return_device" value="{{.ReturnDevice}}"><button class="fastui-button" name="purpose" value="login">使用 GitHub 登录</button><button class="fastui-button" name="purpose" value="register">使用 GitHub 注册</button></form>{{if .GitHubOrg}}<p>GitHub 注册仅限 {{.GitHubOrg}} 组织正式成员。</p>{{end}}{{end}}
 {{if .Assets.Script}}
 <div class="auth-tabs" role="tablist" aria-label="账号服务">
 <a id="login-tab" role="tab" data-auth-tab="login" aria-controls="login-panel" aria-selected="{{if .Register}}false{{else}}true{{end}}" tabindex="{{if .Register}}-1{{else}}0{{end}}" href="{{.LoginURL}}">登录</a>
@@ -215,6 +210,12 @@ var loginTemplate = authTemplate("login", `<!doctype html><html lang="zh-CN" dat
 <label>密码 <input class="fastui-input" name="password" type="password" required autocomplete="current-password"></label>
 <label>动态验证码或恢复码（已启用时） <input class="fastui-input" name="mfa_code" autocomplete="one-time-code"></label>
 <input type="hidden" name="return_device" value="{{.ReturnDevice}}"><button class="fastui-button fastui-button--primary" name="action" value="login">登录</button></form>
+<details class="login-key-login"><summary>使用登录密钥登录</summary>
+<form method="post" action="/login"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="auth_request_id" value="{{.RequestID}}">
+<label>登录密钥 <input class="fastui-input" name="login_key" type="text" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="fck_..."></label>
+<label>动态验证码或恢复码（密钥登录，已启用时） <input class="fastui-input" name="key_mfa_code" autocomplete="one-time-code"></label>
+<input type="hidden" name="return_device" value="{{.ReturnDevice}}"><button class="fastui-button fastui-button--primary" name="action" value="key_login">使用密钥登录</button></form>
+</details>
 </div>
 {{if .Assets.Script}}
 <div id="register-panel" role="tabpanel" data-auth-panel="register" aria-labelledby="register-tab"{{if not .Register}} hidden{{end}}>
@@ -240,11 +241,6 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setCookie(w, "fastcas_form", csrf, 300)
 	data := map[string]any{"Title": "登录", "Assets": s.authAssets, "CSRF": csrf, "RequestID": r.URL.Query().Get("auth_request_id"), "ReturnDevice": safeDeviceCode(r.URL.Query().Get("return_device"))}
-	if s.github != nil {
-		data["GitHubEnabled"] = true
-		data["GitHubOrg"] = s.github.registrationOrg
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; form-action 'self' https://github.com; frame-ancestors 'none'; base-uri 'none'")
-	}
 	query := r.URL.Query()
 	data["PasswordChanged"] = query.Get("notice") == "password-changed"
 	flow := query.Get("flow")
@@ -304,9 +300,16 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setCookie(w, "fastcas_form", "", -1)
 	id := r.Form.Get("auth_request_id")
-	switch r.Form.Get("action") {
-	case "login":
-		user, err := s.Store.Authenticate(r.Context(), r.Form.Get("email"), r.Form.Get("password"), s.peer(r))
+	action := r.Form.Get("action")
+	switch action {
+	case "login", "key_login":
+		var user *core.Identity
+		var err error
+		if action == "key_login" {
+			user, err = s.Store.AuthenticateLoginKey(r.Context(), r.Form.Get("login_key"), s.peer(r))
+		} else {
+			user, err = s.Store.Authenticate(r.Context(), r.Form.Get("email"), r.Form.Get("password"), s.peer(r))
+		}
 		if err != nil {
 			failure(w, err)
 			return
@@ -317,50 +320,16 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if enabled {
-			if err = s.Store.VerifyMFA(r.Context(), user.ID, r.Form.Get("mfa_code")); err != nil {
+			code := r.Form.Get("mfa_code")
+			if action == "key_login" {
+				code = r.Form.Get("key_mfa_code")
+			}
+			if err = s.Store.VerifyMFA(r.Context(), user.ID, code); err != nil {
 				failure(w, err)
 				return
 			}
 		}
-		token, csrf, err := s.Store.NewSession(r.Context(), user.ID)
-		if err != nil {
-			failure(w, err)
-			return
-		}
-		s.setCookie(w, "fastcas_session", token, 28800)
-		if enabled {
-			session, err := s.Store.Session(r.Context(), token)
-			if err != nil {
-				failure(w, err)
-				return
-			}
-			if err = s.Store.MarkMFA(r.Context(), user.ID, session.ID); err != nil {
-				failure(w, err)
-				return
-			}
-		}
-		s.setCookie(w, "fastcas_csrf", csrf, 28800)
-		if id == "" {
-			if code := safeDeviceCode(r.Form.Get("return_device")); code != "" {
-				http.Redirect(w, r, "/device?user_code="+url.QueryEscape(code), http.StatusSeeOther)
-				return
-			}
-			if s.ConsoleEnabled {
-				http.Redirect(w, r, "/console/", http.StatusSeeOther)
-			} else {
-				http.Redirect(w, r, "/api/v1/me", http.StatusSeeOther)
-			}
-			return
-		}
-		session, err := s.Store.Session(r.Context(), token)
-		if err != nil {
-			failure(w, err)
-			return
-		}
-		if s.resumeAuthorization(w, r, id, session) {
-			return
-		}
-		http.Redirect(w, r, "/login?auth_request_id="+url.QueryEscape(id), http.StatusSeeOther)
+		s.finishLogin(w, r, user.ID, enabled, id)
 	case "approve":
 		session, err := s.Store.Session(r.Context(), cookie(r, "fastcas_session"))
 		if err != nil {
@@ -385,6 +354,50 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		failure(w, core.ErrForbidden)
 	}
 }
+
+// finishLogin creates the browser session for an authenticated identity and
+// returns to the console, device flow, or pending authorization request.
+func (s *Server) finishLogin(w http.ResponseWriter, r *http.Request, userID string, mfa bool, id string) {
+	token, csrf, err := s.Store.NewSession(r.Context(), userID)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	s.setCookie(w, "fastcas_session", token, 28800)
+	if mfa {
+		session, err := s.Store.Session(r.Context(), token)
+		if err != nil {
+			failure(w, err)
+			return
+		}
+		if err = s.Store.MarkMFA(r.Context(), userID, session.ID); err != nil {
+			failure(w, err)
+			return
+		}
+	}
+	s.setCookie(w, "fastcas_csrf", csrf, 28800)
+	if id == "" {
+		if code := safeDeviceCode(r.Form.Get("return_device")); code != "" {
+			http.Redirect(w, r, "/device?user_code="+url.QueryEscape(code), http.StatusSeeOther)
+			return
+		}
+		if s.ConsoleEnabled {
+			http.Redirect(w, r, "/console/", http.StatusSeeOther)
+		} else {
+			http.Redirect(w, r, "/api/v1/me", http.StatusSeeOther)
+		}
+		return
+	}
+	session, err := s.Store.Session(r.Context(), token)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	if s.resumeAuthorization(w, r, id, session) {
+		return
+	}
+	http.Redirect(w, r, "/login?auth_request_id="+url.QueryEscape(id), http.StatusSeeOther)
+}
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	session, err := s.Store.Session(r.Context(), cookie(r, "fastcas_session"))
 	if err != nil {
@@ -401,17 +414,17 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
-	github, err := s.Store.GitHubAccount(r.Context(), user.ID)
-	if err != nil {
-		failure(w, err)
-		return
-	}
 	var passwordEnabled bool
 	if err = s.Store.DB.QueryRow(r.Context(), `SELECT password_hash<>'' FROM identities WHERE id=$1`, user.ID).Scan(&passwordEnabled); err != nil {
 		failure(w, err)
 		return
 	}
-	send(w, 200, map[string]any{"user": user, "session": session, "csrf": cookie(r, "fastcas_csrf"), "mfa_enabled": enabled, "password_enabled": passwordEnabled, "github_enabled": s.github != nil, "github_account": github})
+	loginKey, err := s.Store.LoginKeyStatus(r.Context(), user.ID)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	send(w, 200, map[string]any{"user": user, "session": session, "csrf": cookie(r, "fastcas_csrf"), "mfa_enabled": enabled, "password_enabled": passwordEnabled, "login_key": loginKey})
 }
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	token := cookie(r, "fastcas_session")

@@ -6,6 +6,8 @@
 
 服务身份只能使用 `client_credentials`，必须预先登记非空 scope 与资源受众，不允许 `openid`、`offline_access`、登录回调、退出回调或绑定事件地址。应用权限接口不能把服务身份改成可交互登录客户端，也不能反向转换。客户端用 HTTP Basic 调用 `/oauth/token`，指定 `grant_type=client_credentials` 和已登记的 scope；不签发刷新令牌。接收方须同时检查签名、issuer、audience、scope 及允许的客户端 ID。例如 FastInsight 使用 `insight:publish` 和 `research-api` 向 FastResearch 投递，并仍受 Research 本地收件人白名单限制。
 
+FastNews → FastRead 论文批量导入使用同一模式的独立服务身份：客户端 ID `fastnews-sync`，grant 仅 `client_credentials`，scope `fastnews:import`，resources 为 FastRead 实际登记的 CAS client ID（例如 `read`，以部署值为准）。密钥只写入 FastNews 环境变量 `FASTNEWS_SYNC_CLIENT_SECRET`。FastRead 接收端校验服务令牌与中心 introspection 后，按断言 subject 核对本端 active 绑定，不按邮箱合并、不自动开户。管理员在控制台“服务身份”页登记 `fastnews-sync`：scope `fastnews:import`，resources 填入 FastRead 的 client ID；返回的 `client_secret` 只展示一次。（管理 API 为 `POST /api/v1/admin/service-accounts`，要求已登录管理员完成近期 MFA，并携带同源请求与 CSRF 凭证。）
+
 停用会撤销中心存储的该客户端访问令牌及令牌族。中心 introspection 随即返回无效；旧密钥也不能再签发令牌。仅离线验证 JWT、没有查询中心状态的接收方可能继续接受已签发令牌直到其五分钟有效期结束。需要更快的业务停用时，接收方还应查询中心状态或在本地禁用该客户端 ID。此限制与项目独立本地账号无关。
 
 验证：`go test ./internal/core -run TestServiceAccountLifecycleAndLeastPrivilege -count=1`、`go test ./internal/httpapi -run TestAdminServiceAccountHTTPAndTokenLifecycle -count=1`；真实 Chrome 控制台契约通过服务身份创建、停用、重新启用及只显示一次的新密钥。

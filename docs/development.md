@@ -35,6 +35,10 @@ go run ./cmd/fastcas init-keys
 go run ./cmd/fastcas migrate
 # 仅首次管理员开户，密码通过 FASTCAS_ADMIN_PASSWORD 环境变量传入
 go run ./cmd/fastcas bootstrap
+# 已有管理员时新增一个管理员（邮箱不能与已有身份重复）
+FASTCAS_ADMIN_EMAIL=another-admin@example.test FASTCAS_ADMIN_PASSWORD='强密码至少十二字节' \
+  go run ./cmd/fastcas create-admin
+# 管理员登录控制台并启用 MFA 后，在「邀请与恢复」签发注册凭证
 # 应用密钥通过 FASTCAS_CLIENT_SECRET 环境变量传入
 go run ./cmd/fastcas register-client --file examples/application.json
 go run ./cmd/fastcas doctor
@@ -44,6 +48,8 @@ go run ./cmd/fastcas serve
 `init-keys` 只创建新的密钥目录，拒绝覆盖已有文件。生产 issuer 必须 HTTPS；只有显式 `FASTCAS_ENV=development` 才允许回环 HTTP。设置 `FASTCAS_UI_DIR` 可挂载已构建的 React 控制台；Compose 镜像已包含它。
 
 首次管理员登录后需通过账号 MFA 接口完成 TOTP 注册，才能访问管理员 API；管理员密码本身不能访问管理接口。邀请和密码恢复由管理员签发一次性凭证，凭证只返回一次且需私下交付给目标用户；尚未实现邮件自动投递。
+
+每个账号绑定一个随机登录密钥（`fck_` 开头，仅保存哈希），可在登录页「使用登录密钥登录」中使用。`bootstrap`/`create-admin` 会在输出中显示一次管理员密钥；已有用户可由管理员在控制台「用户管理」生成，或执行 `fastcas backfill-login-keys` 批量补发（输出仅显示一次），`fastcas login-key -email <邮箱>` 可重置单个账号的密钥。详见[管理员与邀请注册](invitation-registration.md)。
 
 ## 已通过的核心测试
 

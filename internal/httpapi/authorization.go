@@ -58,7 +58,7 @@ func (s *Server) resumeAuthorization(w http.ResponseWriter, r *http.Request, id 
 }
 
 // Native form redirects must permit the exact registered RP origin throughout
-// password, GitHub and MFA navigation, even when no consent document is shown.
+// password and MFA navigation, even when no consent document is shown.
 func (s *Server) authorizationFormPolicy(w http.ResponseWriter, a *core.Authorization) bool {
 	redirect, err := url.Parse(a.GetRedirectURI())
 	if err != nil || redirect.Scheme == "" || redirect.Host == "" || redirect.User != nil || strings.ContainsAny(redirect.Host, " \t\r\n;'\"\\") {
@@ -66,9 +66,6 @@ func (s *Server) authorizationFormPolicy(w http.ResponseWriter, a *core.Authoriz
 		return false
 	}
 	origins := redirect.Scheme + "://" + redirect.Host
-	if s.github != nil {
-		origins += " https://github.com"
-	}
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; form-action 'self' "+origins+"; frame-ancestors 'none'; base-uri 'none'")
 	return true
 }

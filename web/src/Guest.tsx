@@ -39,6 +39,7 @@ export function Guest({ initial, onLogin }: {
   const [confirmation, setConfirmation] = useState("");
   const [busy, setBusy] = useState(false);
   const [complete, setComplete] = useState(false);
+  const [issuedKey, setIssuedKey] = useState("");
   const [error, setError] = useState("");
   const reusable = token.trim().startsWith("frinv_");
   const reusableRegistration = reusable && flow === "invite";
@@ -100,6 +101,10 @@ export function Guest({ initial, onLogin }: {
         return;
       }
       setComplete(true);
+      const result = (await response.json().catch(() => ({}))) as {
+        login_key?: string;
+      };
+      setIssuedKey(typeof result.login_key === "string" ? result.login_key : "");
       setToken("");
       setAccountToken("");
       setPassword("");
@@ -133,6 +138,14 @@ export function Guest({ initial, onLogin }: {
                   : "双重验证已重置"}
             {flow === "claim" ? "。" : "。现在可以登录 FastCAS。"}
           </Alert>
+          {issuedKey && (
+            <>
+              <p>
+                请立即保存以下登录密钥（只显示这一次）。在登录页展开“使用登录密钥登录”并粘贴密钥即可登录：
+              </p>
+              <pre className="secret-value" aria-label="登录密钥">{issuedKey}</pre>
+            </>
+          )}
           <a
             href="/login"
             onClick={(event) => {

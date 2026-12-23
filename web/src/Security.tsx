@@ -1,6 +1,6 @@
 import {
+  Copy,
   EyeOff,
-  Link2,
   KeyRound,
   RefreshCw,
   ShieldCheck,
@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { Icon } from "./Icon";
 import { useState } from "react";
-import { Button, TextField, TextArea, Badge } from "@fastrd/ui-react";
+import { Alert, Button, TextField, TextArea, Badge } from "@fastrd/ui-react";
 import { useConfirm } from "./Confirm";
 import type { Me } from "./types";
 import { QRCodeSVG } from "qrcode.react";
@@ -38,6 +38,15 @@ export function Security({
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [changeCode, setChangeCode] = useState("");
+  const [issuedKey, setIssuedKey] = useState("");
+  async function copyKey(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      onNotice("登录密钥已复制");
+    } catch {
+      onNotice("复制失败，请手动选择密钥复制");
+    }
+  }
   return (
     <>
       <div className="security-summary">
@@ -72,8 +81,7 @@ export function Security({
             </p>
             {!me.password_enabled && (
               <p>
-                请在 GitHub
-                登录后五分钟内设置密码。设置后也可使用邮箱与密码登录。
+                当前账号尚未设置 FastCAS 密码，请在近期验证身份后设置。设置后即可使用邮箱与密码登录。
               </p>
             )}
             <form
@@ -150,39 +158,6 @@ export function Security({
           </section>
         </div>
         <div className="security-column">
-          {(me.github_enabled || me.github_account) && (
-            <section>
-              <h2 className="icon-heading">
-                <Icon icon={Link2} size={18} />
-                GitHub 登录
-              </h2>
-              {me.github_account ? (
-                <p>已绑定 GitHub：{me.github_account.login}</p>
-              ) : (
-                <>
-                  <p>
-                    绑定后可使用 GitHub 登录当前 FastCAS
-                    账号。需要二次验证时，输入授权码即可继续。
-                  </p>
-                  <Button
-                    disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        const result = await api<{ authorization_url: string }>(
-                          "/me/github",
-                          {},
-                        );
-                        window.location.assign(result.authorization_url);
-                      })
-                    }
-                  >
-                    <Icon icon={Link2} />
-                    绑定 GitHub
-                  </Button>
-                </>
-              )}
-            </section>
-          )}
           <section>
             <h2 className="icon-heading">
               <Icon icon={ShieldCheck} size={18} />
@@ -288,6 +263,92 @@ export function Security({
           </section>
         </div>
       </div>
+      <section>
+        <h2 className="icon-heading">
+          <Icon icon={KeyRound} size={18} />
+          登录密钥
+        </h2>
+        <p>
+          每个账号绑定一个随机登录密钥（以 fck_ 开头）。在登录页展开“使用登录密钥登录”并粘贴密钥即可登录；FastCAS
+          仅保存密钥的哈希，明文只在生成或重置时显示一次。
+        </p>
+        {me.login_key.bound ? (
+          <p>
+            当前密钥：<code>{me.login_key.hint}…</code>
+            {me.login_key.created_at && (
+              <> · 生成于 {new Date(me.login_key.created_at).toLocaleString()}</>
+            )}
+            {me.login_key.last_used_at && (
+              <> · 最近使用 {new Date(me.login_key.last_used_at).toLocaleString()}</>
+            )}
+          </p>
+        ) : (
+          <p>当前未绑定登录密钥，可立即生成一个。</p>
+        )}
+        {issuedKey && (
+          <>
+            <Alert tone="success">
+              新的登录密钥已生成，请立即保存。离开页面后不再显示。
+            </Alert>
+            <pre className="secret-value" aria-label="登录密钥">{issuedKey}</pre>
+            <Button onClick={() => void copyKey(issuedKey)}>
+              <Icon icon={Copy} />
+              复制密钥
+            </Button>
+            <Button onClick={() => setIssuedKey("")}>
+              <Icon icon={EyeOff} />
+              已保存，隐藏密钥
+            </Button>
+          </>
+        )}
+        <Button
+          variant="primary"
+          disabled={busy}
+          onClick={async () => {
+            if (
+              me.login_key.bound &&
+              !(await confirm("确认重置登录密钥？旧密钥将立即失效。"))
+            )
+              return;
+            void run(async () => {
+              const result = await api<{ login_key: string }>(
+                "/me/login-key/reset",
+                {},
+              );
+              setIssuedKey(result.login_key);
+              await refresh();
+              onNotice(
+                me.login_key.bound
+                  ? "登录密钥已重置，旧密钥已失效"
+                  : "登录密钥已生成",
+              );
+            });
+          }}
+        >
+          <Icon icon={KeyRound} />
+          {me.login_key.bound ? "重置登录密钥" : "生成登录密钥"}
+        </Button>
+        {me.login_key.bound && (
+          <Button
+            variant="danger"
+            disabled={busy}
+            onClick={async () => {
+              if (
+                await confirm("确认吊销登录密钥？吊销后将无法使用密钥登录，直到重新生成。")
+              )
+                void run(async () => {
+                  await api("/me/login-key/revoke", {});
+                  setIssuedKey("");
+                  await refresh();
+                  onNotice("登录密钥已吊销");
+                });
+            }}
+          >
+            <Icon icon={EyeOff} />
+            吊销登录密钥
+          </Button>
+        )}
+      </section>
     </>
   );
 }

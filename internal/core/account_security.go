@@ -260,6 +260,23 @@ func (s *Store) RequireAdmin(ctx context.Context, session *BrowserSession) error
 	return nil
 }
 
+// RequireRecentAccountAuth protects sensitive account changes that require a
+// recent primary credential and, when enabled, a recent MFA proof.
+func (s *Store) RequireRecentAccountAuth(ctx context.Context, subject, sessionID string) error {
+	var allowed bool
+	err := s.DB.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identities i JOIN browser_sessions b ON b.identity_id=i.id
+ WHERE i.id=$1 AND b.id=$2 AND i.status='active' AND i.deleted_at IS NULL
+ AND b.revoked_at IS NULL AND b.expires_at>now() AND b.authenticated_at>now()-interval '5 minutes'
+ AND (i.mfa_secret IS NULL OR b.mfa_at>now()-interval '5 minutes'))`, subject, sessionID).Scan(&allowed)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return ErrUnauthorized
+	}
+	return nil
+}
+
 // One-time invitations and recovery tokens are delivered by an administrator.
 // They are not queryable after creation and never go into audit payloads.
 func (s *Store) IssueCredential(ctx context.Context, actor, kind, email string) (string, error) {
@@ -408,49 +425,66 @@ func (s *Store) ChangePassword(ctx context.Context, subject, sessionID, current,
 }
 
 func (s *Store) RedeemCredential(ctx context.Context, kind, raw, name, password string) (*Identity, error) {
+	user, _, err := s.RedeemCredentialWithLoginKey(ctx, kind, raw, name, password)
+	return user, err
+}
+
+// RedeemCredentialWithLoginKey also returns the login key bound to a newly
+// invited identity; recovery redemption returns an empty key because the
+// account keeps its existing binding.
+func (s *Store) RedeemCredentialWithLoginKey(ctx context.Context, kind, raw, name, password string) (*Identity, string, error) {
 	if kind != "invite" && kind != "recovery" {
-		return nil, ErrForbidden
+		return nil, "", ErrForbidden
 	}
 	encoded, err := HashPassword(password)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer tx.Rollback(ctx)
 	var email string
 	err = tx.QueryRow(ctx, `UPDATE one_time_credentials SET consumed_at=now() WHERE token_hash=$1 AND kind=$2 AND expires_at>now() AND consumed_at IS NULL RETURNING email`, Hash(raw), kind).Scan(&email)
 	if err != nil {
-		return nil, ErrExpired
+		return nil, "", ErrExpired
 	}
-	var id string
+	var id, loginKey string
 	if kind == "invite" {
 		name = strings.TrimSpace(name)
 		if name == "" || len(name) > 200 {
-			return nil, ErrForbidden
+			return nil, "", ErrForbidden
 		}
 		id = RandomToken()
 		_, err = tx.Exec(ctx, `INSERT INTO identities(id,email,name,password_hash) VALUES($1,$2,$3,$4)`, id, email, name, encoded)
+		if err == nil {
+			var key IssuedLoginKey
+			key, err = insertLoginKey(ctx, tx, id)
+			loginKey = key.LoginKey
+		}
 	} else {
 		err = tx.QueryRow(ctx, `UPDATE identities SET password_hash=$2 WHERE email=$1 AND status='active'
-		 AND NOT EXISTS(SELECT 1 FROM fastresearch_imports WHERE identity_id=identities.id AND claimed_at IS NULL)
-		 RETURNING id`, email, encoded).Scan(&id)
+			 AND NOT EXISTS(SELECT 1 FROM fastresearch_imports WHERE identity_id=identities.id AND claimed_at IS NULL)
+			 RETURNING id`, email, encoded).Scan(&id)
 		if err == nil {
 			err = revokeIdentityAccess(ctx, tx, id)
 		}
 	}
 	if err != nil {
-		return nil, classify(err)
+		return nil, "", classify(err)
 	}
 	if err = audit(ctx, tx, id, "credential.redeem."+kind, id); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return s.Identity(ctx, id)
+	user, err := s.Identity(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	return user, loginKey, nil
 }
 
 func (s *Store) SetIdentityStatus(ctx context.Context, actor, id, status string) error {

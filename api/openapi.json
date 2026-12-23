@@ -1659,7 +1659,7 @@
     "/api/v1/me/password": {
       "post": {
         "operationId": "changePassword",
-        "summary": "Change the FastCAS password, or set an initial password within five minutes of GitHub login (empty current_password); require MFA when enabled and revoke sessions and authorizations",
+        "summary": "Change the FastCAS password; require MFA when enabled and revoke sessions and authorizations",
         "tags": [
           "Security center"
         ],
@@ -1756,10 +1756,10 @@
         ]
       }
     },
-    "/api/v1/me/github": {
-      "post": {
-        "operationId": "bindGitHub",
-        "summary": "Start GitHub account binding after recent authentication and MFA when enabled",
+    "/api/v1/me/login-key": {
+      "get": {
+        "operationId": "getMyLoginKey",
+        "summary": "Read whether my account is bound to a login key",
         "tags": [
           "Security center"
         ],
@@ -1774,7 +1774,83 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GitHubAuthorization"
+                  "$ref": "#/components/schemas/LoginKeyStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or recent MFA required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/login-key/reset": {
+      "post": {
+        "operationId": "resetMyLoginKey",
+        "summary": "Generate or replace my login key",
+        "tags": [
+          "Security center"
+        ],
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedLoginKey"
                 }
               }
             }
@@ -1830,6 +1906,98 @@
             }
           }
         },
+        "description": "Accounts with MFA enabled must have authenticated with MFA within the last five minutes. The previous key stops working immediately.",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            },
+            "description": "Must exactly match the configured FastCAS issuer."
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Token from the browser's authenticated /api/v1/me response."
+          }
+        ]
+      }
+    },
+    "/api/v1/me/login-key/revoke": {
+      "post": {
+        "operationId": "revokeMyLoginKey",
+        "summary": "Revoke my login key",
+        "tags": [
+          "Security center"
+        ],
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Completed; no response body"
+          },
+          "400": {
+            "description": "Invalid or expired request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or recent MFA required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Accounts with MFA enabled must have authenticated with MFA within the last five minutes.",
         "parameters": [
           {
             "name": "Origin",
@@ -3334,6 +3502,394 @@
             "schema": {
               "type": "string"
             }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/identities/{id}/login-key": {
+      "get": {
+        "operationId": "getIdentityLoginKey",
+        "summary": "Read whether a user is bound to a login key",
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginKeyStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or recent MFA required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/identities/{id}/login-key/reset": {
+      "post": {
+        "operationId": "resetIdentityLoginKey",
+        "summary": "Generate or replace a user's login key",
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedLoginKey"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or recent MFA required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Returns the plaintext key once; the previous key stops working immediately. Disabled, deleted, and unclaimed imported accounts cannot receive a key.",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            },
+            "description": "Must exactly match the configured FastCAS issuer."
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Token from the browser's authenticated /api/v1/me response."
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/identities/{id}/login-key/revoke": {
+      "post": {
+        "operationId": "revokeIdentityLoginKey",
+        "summary": "Revoke a user's login key",
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Completed; no response body"
+          },
+          "400": {
+            "description": "Invalid or expired request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or recent MFA required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            },
+            "description": "Must exactly match the configured FastCAS issuer."
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Token from the browser's authenticated /api/v1/me response."
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/login-keys/backfill": {
+      "post": {
+        "operationId": "backfillLoginKeys",
+        "summary": "Issue login keys to existing accounts that have none",
+        "tags": [
+          "Administration"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackfilledLoginKeys"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden or recent MFA required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Returns each newly issued plaintext key once. Unclaimed FastResearch imports are skipped until claimed.",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            },
+            "description": "Must exactly match the configured FastCAS issuer."
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Token from the browser's authenticated /api/v1/me response."
           }
         ]
       }
@@ -6057,6 +6613,61 @@
           "next_cursor"
         ]
       },
+      "LoginKeyStatus": {
+        "type": "object",
+        "properties": {
+          "bound": {
+            "type": "boolean"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "bound",
+          "hint",
+          "created_at",
+          "last_used_at"
+        ]
+      },
+      "IssuedLoginKey": {
+        "type": "object",
+        "properties": {
+          "login_key": {
+            "type": "string",
+            "description": "Plaintext login key; shown only once."
+          },
+          "hint": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "login_key",
+          "hint",
+          "created_at"
+        ],
+        "description": "The key is returned once; only its SHA-256 hash and hint are stored."
+      },
       "Me": {
         "type": "object",
         "properties": {
@@ -6075,18 +6686,8 @@
           "password_enabled": {
             "type": "boolean"
           },
-          "github_enabled": {
-            "type": "boolean"
-          },
-          "github_account": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GitHubAccount"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "login_key": {
+            "$ref": "#/components/schemas/LoginKeyStatus"
           }
         },
         "additionalProperties": false,
@@ -6096,38 +6697,7 @@
           "csrf",
           "mfa_enabled",
           "password_enabled",
-          "github_enabled",
-          "github_account"
-        ]
-      },
-      "GitHubAccount": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "login": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "id",
-          "login"
-        ]
-      },
-      "GitHubAuthorization": {
-        "type": "object",
-        "properties": {
-          "authorization_url": {
-            "type": "string",
-            "format": "uri"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "authorization_url"
+          "login_key"
         ]
       },
       "RedeemCredential": {
@@ -6208,6 +6778,10 @@
           },
           "login_required": {
             "type": "boolean"
+          },
+          "login_key": {
+            "type": "string",
+            "description": "Plaintext login key for a newly created or claimed account; shown only once."
           }
         },
         "additionalProperties": false,
@@ -6639,6 +7213,9 @@
           },
           "claim_pending": {
             "type": "boolean"
+          },
+          "login_key_bound": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false,
@@ -6651,7 +7228,58 @@
           "email_verified",
           "created_at",
           "mfa_enabled",
-          "claim_pending"
+          "claim_pending",
+          "login_key_bound"
+        ]
+      },
+      "BackfilledLoginKey": {
+        "type": "object",
+        "properties": {
+          "login_key": {
+            "type": "string",
+            "description": "Plaintext login key; shown only once."
+          },
+          "hint": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "identity_id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "identity_id",
+          "email",
+          "name",
+          "login_key",
+          "hint",
+          "created_at"
+        ]
+      },
+      "BackfilledLoginKeys": {
+        "type": "object",
+        "properties": {
+          "login_keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackfilledLoginKey"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "login_keys"
         ]
       },
       "UpdateIdentity": {

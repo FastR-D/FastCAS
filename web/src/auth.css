@@ -130,3 +130,26 @@ a {
   font-size: 20px;
   color: var(--fastui-text);
 }
+.login-key-login {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--fastui-border);
+}
+.login-key-login summary {
+  cursor: pointer;
+  color: var(--fastui-secondary);
+  font-size: 13px;
+}
+.login-key-login form {
+  margin-top: 4px;
+}
+.secret-value {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  padding: 12px;
+  border: 1px solid var(--fastui-border);
+  border-radius: var(--fastui-radius-control);
+  background: var(--fastui-page);
+  color: var(--fastui-text);
+}
