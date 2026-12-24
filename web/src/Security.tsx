@@ -2,6 +2,7 @@ import {
   Copy,
   EyeOff,
   KeyRound,
+  Link2,
   RefreshCw,
   ShieldCheck,
   Smartphone,
@@ -158,6 +159,39 @@ export function Security({
           </section>
         </div>
         <div className="security-column">
+          {(me.github_enabled || me.github_account) && (
+            <section>
+              <h2 className="icon-heading">
+                <Icon icon={Link2} size={18} />
+                GitHub 登录
+              </h2>
+              {me.github_account ? (
+                <p>已绑定 GitHub：{me.github_account.login}</p>
+              ) : (
+                <>
+                  <p>
+                    绑定后可使用 GitHub 登录当前 FastCAS
+                    账号。需要二次验证时，输入授权码即可继续。
+                  </p>
+                  <Button
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        const result = await api<{ authorization_url: string }>(
+                          "/me/github",
+                          {},
+                        );
+                        window.location.assign(result.authorization_url);
+                      })
+                    }
+                  >
+                    <Icon icon={Link2} />
+                    绑定 GitHub
+                  </Button>
+                </>
+              )}
+            </section>
+          )}
           <section>
             <h2 className="icon-heading">
               <Icon icon={ShieldCheck} size={18} />

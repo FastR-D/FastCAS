@@ -42,7 +42,7 @@ func TestLoginKeyBrowserLoginHTTP(t *testing.T) {
 		t.Fatalf("key session: %d %s", response.StatusCode, body)
 	}
 
-	// Key login still requires the second factor when MFA is enabled.
+	// Key login succeeds without the dynamic code even when MFA is enabled.
 	mfaUser, mfaKey, err := store.CreateIdentityWithLoginKey(ctx, "key-mfa@example.test", "Key MFA", "correct horse battery staple", "member")
 	if err != nil {
 		t.Fatal(err)
@@ -67,24 +67,38 @@ func TestLoginKeyBrowserLoginHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	codes, err := store.ConfirmMFA(ctx, mfaUser.ID, session.ID, code)
-	if err != nil {
+	if _, err = store.ConfirmMFA(ctx, mfaUser.ID, session.ID, code); err != nil {
 		t.Fatal(err)
 	}
 	mfaBrowser := newBrowser(t, b.issuer)
 	_, page = mfaBrowser.request("GET", "/login", nil)
-	response, _ = mfaBrowser.request("POST", "/login", url.Values{"csrf": {csrf(t, page)}, "login_key": {mfaKey}, "action": {"key_login"}})
-	if response.StatusCode == 303 {
-		t.Fatal("MFA account logged in with key alone")
+	if strings.Contains(string(page), "key_mfa_code") {
+		t.Fatal("key login form must not ask for a dynamic code")
 	}
-	_, page = mfaBrowser.request("GET", "/login", nil)
-	response, body = mfaBrowser.request("POST", "/login", url.Values{"csrf": {csrf(t, page)}, "login_key": {mfaKey}, "key_mfa_code": {codes[0]}, "action": {"key_login"}})
+	response, body = mfaBrowser.request("POST", "/login", url.Values{"csrf": {csrf(t, page)}, "login_key": {mfaKey}, "action": {"key_login"}})
 	if response.StatusCode != 303 {
-		t.Fatalf("key + MFA login: %d %s", response.StatusCode, body)
+		t.Fatalf("key login for MFA account: %d %s", response.StatusCode, body)
 	}
 	response, body = mfaBrowser.request("GET", "/api/v1/me", nil)
 	if response.StatusCode != 200 || !strings.Contains(string(body), "key-mfa@example.test") {
-		t.Fatalf("key MFA session: %d %s", response.StatusCode, body)
+		t.Fatalf("key login session for MFA account: %d %s", response.StatusCode, body)
+	}
+	issuerURL, _ := url.Parse(b.issuer)
+	sessionCookie := ""
+	for _, c := range mfaBrowser.http.Jar.Cookies(issuerURL) {
+		if c.Name == "fastcas_session" {
+			sessionCookie = c.Value
+		}
+	}
+	if sessionCookie == "" {
+		t.Fatal("key login did not set a session cookie")
+	}
+	var mfaAt *time.Time
+	if err = store.DB.QueryRow(ctx, `SELECT mfa_at FROM browser_sessions WHERE token_hash=$1`, core.Hash(sessionCookie)).Scan(&mfaAt); err != nil {
+		t.Fatal(err)
+	}
+	if mfaAt != nil {
+		t.Fatal("key login session must not be marked MFA-verified")
 	}
 }
 

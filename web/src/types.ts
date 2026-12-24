@@ -10,6 +10,8 @@ export type Me = {
   csrf: string;
   mfa_enabled: boolean;
   password_enabled: boolean;
+  github_enabled: boolean;
+  github_account: { id: number; login: string } | null;
   login_key: LoginKeyStatus;
   session: { id: string };
 };

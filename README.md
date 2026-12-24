@@ -8,7 +8,7 @@ FastCAS 是 FastR-D 工具生态的**可选统一身份服务**，后端使用 G
 
 这里的“认证”指证明用户同时控制项目账号和 FastCAS 身份，建立可撤销的绑定；不表示实名、学术资质或组织成员资格认证。FastCAS 不代管项目密码，不自动合并同邮箱账号。
 
-本修改模式不提供 GitHub 登录、注册或绑定。首个管理员通过 `bootstrap` 创建，其他管理员可通过 `create-admin` 新增；用户注册只能使用管理员在控制台「邀请与恢复」签发的一次性凭证或通用邀请码，详见 [管理员与邀请注册](docs/invitation-registration.md)。
+GitHub 登录、注册与已有账号绑定的配置见 [GitHub 登录指南](docs/github-login.md)。线上 GitHub 注册仅允许 FastR-D 组织正式成员。也可以使用管理员签发的邀请凭证注册：首个管理员通过 `bootstrap` 创建，其他管理员可通过 `create-admin` 新增，用户注册使用管理员在控制台「邀请与恢复」签发的一次性凭证或通用邀请码，详见 [管理员与邀请注册](docs/invitation-registration.md)。
 
 常规登录自动复用中心会话，输入凭据后直接返回项目；静默检查和权限确认策略见[无感登录](docs/sso.md)。
 

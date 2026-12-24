@@ -58,7 +58,9 @@ S = {
     "DeviceInstallationPage": obj({"installations": array(ref("DeviceInstallation")), "next_cursor": string()}, ("installations", "next_cursor")),
     "LoginKeyStatus": obj({"bound": {"type": "boolean"}, "hint": string(), "created_at": {"type": ["string", "null"], "format": "date-time"}, "last_used_at": {"type": ["string", "null"], "format": "date-time"}}, ("bound", "hint", "created_at", "last_used_at")),
     "IssuedLoginKey": obj({"login_key": string(description="Plaintext login key; shown only once."), "hint": string(), "created_at": string(format="date-time")}, ("login_key", "hint", "created_at"), "The key is returned once; only its SHA-256 hash and hint are stored."),
-    "Me": obj({"user": ref("Identity"), "session": ref("BrowserSession"), "csrf": string(), "mfa_enabled": {"type": "boolean"}, "password_enabled": {"type": "boolean"}, "login_key": ref("LoginKeyStatus")}, ("user", "session", "csrf", "mfa_enabled", "password_enabled", "login_key")),
+    "GitHubAccount": obj({"id": integer(format="int64"), "login": string()}, ("id", "login")),
+    "GitHubAuthorization": obj({"authorization_url": string(format="uri")}, ("authorization_url",)),
+    "Me": obj({"user": ref("Identity"), "session": ref("BrowserSession"), "csrf": string(), "mfa_enabled": {"type": "boolean"}, "password_enabled": {"type": "boolean"}, "github_enabled": {"type": "boolean"}, "github_account": {"anyOf": [ref("GitHubAccount"), {"type": "null"}]}, "login_key": ref("LoginKeyStatus")}, ("user", "session", "csrf", "mfa_enabled", "password_enabled", "github_enabled", "github_account", "login_key")),
     "RedeemCredential": obj({"token": string(), "name": string(), "password": string()}, ("token", "password")),
     "RedeemInvitation": obj({"token": string(), "name": string(), "email": string(format="email", description="Required for reusable invitations."), "password": string()}, ("token", "name", "password")),
     "RedeemClaim": obj({"token": string(), "account_token": string(description="The account-specific binding proof required with a reusable invitation."), "name": string(), "password": string(minLength=12, maxLength=256)}, ("token", "name", "password")),
@@ -175,7 +177,8 @@ add("/api/v1/me/mfa/verify", "post", "verifySessionMFA", "Refresh current sessio
 add("/api/v1/me/mfa/confirm", "post", "confirmMFA", "Confirm authenticator enrollment", browser, response(ref("MFARecovery")), body="MFAConfirm")
 add("/api/v1/me/mfa/recovery-codes", "post", "rotateMFARecoveryCodes", "Replace all one-time MFA recovery codes after recent password and MFA verification", browser, response(ref("MFARecovery")))
 add("/api/v1/me/reauthenticate", "post", "reauthenticate", "Refresh recent authentication", browser, response(None, 204), body="Reauthenticate")
-add("/api/v1/me/password", "post", "changePassword", "Change the FastCAS password; require MFA when enabled and revoke sessions and authorizations", browser, response(None, 204), body="ChangePassword")
+add("/api/v1/me/password", "post", "changePassword", "Change the FastCAS password, or set an initial password within five minutes of GitHub login (empty current_password); require MFA when enabled and revoke sessions and authorizations", browser, response(None, 204), body="ChangePassword")
+add("/api/v1/me/github", "post", "bindGitHub", "Start GitHub account binding after recent authentication and MFA when enabled", browser, response(ref("GitHubAuthorization")))
 add("/api/v1/me/login-key", "get", "getMyLoginKey", "Read whether my account is bound to a login key", browser, response(ref("LoginKeyStatus")))
 add("/api/v1/me/login-key/reset", "post", "resetMyLoginKey", "Generate or replace my login key", browser, response(ref("IssuedLoginKey")), description="Accounts with MFA enabled must have authenticated with MFA within the last five minutes. The previous key stops working immediately.")
 add("/api/v1/me/login-key/revoke", "post", "revokeMyLoginKey", "Revoke my login key", browser, response(None, 204), description="Accounts with MFA enabled must have authenticated with MFA within the last five minutes.")

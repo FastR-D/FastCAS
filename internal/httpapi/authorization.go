@@ -66,6 +66,9 @@ func (s *Server) authorizationFormPolicy(w http.ResponseWriter, a *core.Authoriz
 		return false
 	}
 	origins := redirect.Scheme + "://" + redirect.Host
+	if s.github != nil {
+		origins += " https://github.com"
+	}
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; form-action 'self' "+origins+"; frame-ancestors 'none'; base-uri 'none'")
 	return true
 }
